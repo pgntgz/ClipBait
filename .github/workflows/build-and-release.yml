@@ -53,6 +53,12 @@ jobs:
           echo "sha_path=${APK_FILE}.sha256" >> $GITHUB_OUTPUT
           echo "apk_name=ClipBait-${TAG_NAME}.apk" >> $GITHUB_OUTPUT
           echo "apk_sha256=$SHA256_HASH" >> $GITHUB_OUTPUT
+          TAG_NOTES=$(git tag -l --format='%(contents)' "$TAG_NAME" 2>/dev/null || true)
+          {
+            echo "tag_notes<<EOF_NOTES"
+            echo "$TAG_NOTES"
+            echo "EOF_NOTES"
+          } >> $GITHUB_OUTPUT
 
       - name: Generate GitHub SLSA Build Provenance Attestation
         uses: actions/attest-build-provenance@v2
@@ -81,6 +87,8 @@ jobs:
           prerelease: false
           generate_release_notes: true
           body: |
+            ${{ steps.prepare_asset.outputs.tag_notes }}
+
             ### 构建信息
             - **构建日志**：https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
             - **源码提交**：https://github.com/${{ github.repository }}/commit/${{ github.sha }}

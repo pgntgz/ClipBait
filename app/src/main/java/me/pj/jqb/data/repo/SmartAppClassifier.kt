@@ -132,21 +132,63 @@ object SmartAppClassifier {
         "com.tencent.qqmusic" to "QQ音乐 · 音乐口令读取，推荐智能或伪装"
     )
 
-    // 3. Domestic Tracking / Push / Ad SDK Component Signatures inside APK Manifest
-    private val domesticSdkSignatures = listOf(
+    // 3. Strictly domestic Chinese Tracking / Push / Ad SDK component prefixes inside APK Manifest
+    private val strictDomesticSdkSignatures = listOf(
         "com.umeng." to "友盟统计/分析 SDK",
         "cn.jpush." to "极光推送 SDK",
         "cn.jiguang." to "极光数据 SDK",
         "com.igexin." to "个推消息 SDK",
-        "com.bytedance.sdk.openadsdk" to "穿山甲广告 SDK",
-        "com.qq.e.ads" to "腾讯优量汇广告 SDK",
-        "com.kwad.sdk" to "快手广告联盟 SDK",
-        "com.taobao.accs" to "阿里 ACCS 通道 SDK",
-        "org.android.agoo" to "阿里推送组件",
-        "com.tencent.android.tpush" to "腾讯信鸽推送 SDK",
-        "com.baidu.mobstat" to "百度移动统计 SDK",
-        "com.sensorsdata.analytics" to "神策数据埋点 SDK",
-        "cn.sharesdk." to "ShareSDK 社会化分享组件"
+        "com.qq.e.ads." to "腾讯优量汇广告 SDK",
+        "com.kwad.sdk." to "快手广告联盟 SDK",
+        "com.taobao.accs." to "阿里 ACCS 通道 SDK",
+        "org.android.agoo." to "阿里推送组件",
+        "com.tencent.android.tpush." to "腾讯信鸽推送 SDK",
+        "com.baidu.mobstat." to "百度移动统计 SDK",
+        "com.sensorsdata.analytics." to "神策数据埋点 SDK",
+        "cn.sharesdk." to "ShareSDK 社会化分享组件",
+        "com.bytedance.msdk." to "穿山甲 GroMore 聚合 SDK",
+        "com.bytedance.pangle." to "穿山甲插件化 SDK"
+    )
+
+    // Note: ByteDance's overseas ad network (Pangle) shares `com.bytedance.sdk.openadsdk.` with
+    // domestic 穿山甲 (CSJ). Overseas apps/games (Pixiv, Plague Inc., PJSK-JP, etc.) frequently bundle
+    // Pangle via Google AdMob / AppLovin MAX / ironSource / Unity LevelPlay mediation.
+    // We ONLY flag `com.bytedance.sdk.openadsdk.` as domestic 穿山甲 when the app has no overseas
+    // mediation markers (or also carries domestic SDKs / CN package namespace).
+    private const val SHARED_PANGLE_PREFIX = "com.bytedance.sdk.openadsdk."
+
+    private val internationalMediationPrefixes = listOf(
+        "com.google.android.gms.ads.",
+        "com.google.ads.mediation.",
+        "com.applovin.",
+        "com.ironsource.",
+        "com.unity3d.ads.",
+        "com.vungle.",
+        "com.chartboost.",
+        "com.inmobi.",
+        "com.mbridge.",
+        "com.facebook.ads."
+    )
+
+    private val overseasPackagePrefixes = listOf(
+        "jp.",
+        "kr.",
+        "co.jp.",
+        "com.sega.",
+        "com.colorfulpalette.",
+        "com.ndemiccreations.",
+        "com.supercell.",
+        "com.riotgames.",
+        "com.mojang.",
+        "com.roblox.",
+        "com.valvesoftware.",
+        "com.discord",
+        "com.twitter.",
+        "com.reddit.",
+        "com.spotify.",
+        "com.netflix.",
+        "org.telegram.",
+        "com.whatsapp"
     )
 
     private val domesticNamespacePrefixes = listOf(
@@ -248,7 +290,14 @@ object SmartAppClassifier {
             }
 
             // Match 3: Inspect APK Manifest components for domestic commercial/tracking SDKs
-            val detectedSdks = inspectManifestForDomesticSdks(pm, pkg)
+            val isDomesticNamespace = domesticNamespacePrefixes.any { pkg.startsWith(it, ignoreCase = true) }
+            val isOverseasPkg = overseasPackagePrefixes.any { pkg.startsWith(it, ignoreCase = true) }
+            val detectedSdks = inspectManifestForDomesticSdks(
+                pm = pm,
+                pkg = pkg,
+                isDomesticNamespace = isDomesticNamespace,
+                isOverseasPkg = isOverseasPkg
+            )
             if (detectedSdks.isNotEmpty()) {
                 results.add(
                     SmartDetectedApp(
@@ -264,7 +313,7 @@ object SmartAppClassifier {
             }
 
             // Match 4: CN package namespace rules (Clash/Sing-box CN app rules style)
-            if (domesticNamespacePrefixes.any { pkg.startsWith(it, ignoreCase = true) }) {
+            if (isDomesticNamespace) {
                 results.add(
                     SmartDetectedApp(
                         packageName = pkg,
@@ -284,7 +333,12 @@ object SmartAppClassifier {
         )
     }
 
-    private fun inspectManifestForDomesticSdks(pm: PackageManager, pkg: String): List<String> {
+    private fun inspectManifestForDomesticSdks(
+        pm: PackageManager,
+        pkg: String,
+        isDomesticNamespace: Boolean,
+        isOverseasPkg: Boolean
+    ): List<String> {
         return try {
             @Suppress("DEPRECATION")
             val flags = PackageManager.GET_SERVICES or
@@ -302,15 +356,37 @@ object SmartAppClassifier {
             }
 
             val matchedLabels = mutableSetOf<String>()
+            var hasSharedPangle = false
+            var hasInternationalMediation = false
+
             for (compName in componentNames) {
-                for ((prefix, sdkLabel) in domesticSdkSignatures) {
-                    if (compName.startsWith(prefix, ignoreCase = true) || compName.contains(prefix, ignoreCase = true)) {
+                for ((prefix, sdkLabel) in strictDomesticSdkSignatures) {
+                    if (compName.startsWith(prefix, ignoreCase = true)) {
                         matchedLabels.add(sdkLabel)
                     }
                 }
-                if (matchedLabels.size >= 3) break
+                if (compName.startsWith(SHARED_PANGLE_PREFIX, ignoreCase = true)) {
+                    hasSharedPangle = true
+                }
+                if (!hasInternationalMediation &&
+                    internationalMediationPrefixes.any { compName.startsWith(it, ignoreCase = true) }
+                ) {
+                    hasInternationalMediation = true
+                }
             }
-            matchedLabels.toList()
+
+            // Only treat `com.bytedance.sdk.openadsdk.` as domestic 穿山甲 when it isn't merely
+            // an overseas Pangle mediation adapter bundled inside AdMob/AppLovin/ironSource/UnityAds.
+            if (hasSharedPangle) {
+                val likelyDomesticCsj = matchedLabels.isNotEmpty() ||
+                    isDomesticNamespace ||
+                    (!hasInternationalMediation && !isOverseasPkg)
+                if (likelyDomesticCsj) {
+                    matchedLabels.add("穿山甲广告 SDK")
+                }
+            }
+
+            matchedLabels.take(3)
         } catch (_: Throwable) {
             emptyList()
         }

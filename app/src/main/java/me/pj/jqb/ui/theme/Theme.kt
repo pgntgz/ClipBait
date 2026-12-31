@@ -4,7 +4,9 @@ import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -27,7 +29,10 @@ enum class AppColorSeed(
     BLUE("blue", "深海蓝", "Blue", Color(0xFF1565C0)),
     VIOLET("violet", "紫罗兰", "Violet", Color(0xFF6750A4)),
     AMBER("amber", "琥珀橙", "Amber", Color(0xFF9C4100)),
-    ROSE("rose", "绯红", "Rose", Color(0xFF984061));
+    ROSE("rose", "绯红", "Rose", Color(0xFF984061)),
+    FOREST("forest", "森绿", "Forest", Color(0xFF2E6B3E)),
+    INDIGO("indigo", "靛蓝", "Indigo", Color(0xFF3949AB)),
+    SLATE("slate", "石墨灰", "Slate", Color(0xFF455A64));
 
     fun label(isEn: Boolean): String = if (isEn) labelEn else labelZh
 
@@ -308,6 +313,168 @@ private val RoseDarkColorScheme = darkColorScheme(
     outlineVariant = Color(0xFF514347)
 )
 
+private val ForestLightColorScheme = lightColorScheme(
+    primary = Color(0xFF2E6B3E),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFB1F3BA),
+    onPrimaryContainer = Color(0xFF00210B),
+    secondary = Color(0xFF516351),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD4E8D2),
+    onSecondaryContainer = Color(0xFF0F1F11),
+    tertiary = Color(0xFF39656C),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFBDEAF3),
+    onTertiaryContainer = Color(0xFF001F24),
+    error = md_theme_light_error,
+    onError = md_theme_light_onError,
+    errorContainer = md_theme_light_errorContainer,
+    onErrorContainer = md_theme_light_onErrorContainer,
+    background = Color(0xFFF6FBF3),
+    onBackground = Color(0xFF181D18),
+    surface = Color(0xFFF6FBF3),
+    onSurface = Color(0xFF181D18),
+    surfaceVariant = Color(0xFFDDE5DA),
+    onSurfaceVariant = Color(0xFF414941),
+    outline = Color(0xFF717970),
+    outlineVariant = Color(0xFFC1C9BE)
+)
+
+private val ForestDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF95D6A0),
+    onPrimary = Color(0xFF003917),
+    primaryContainer = Color(0xFF135228),
+    onPrimaryContainer = Color(0xFFB1F3BA),
+    secondary = Color(0xFFB8CCB6),
+    onSecondary = Color(0xFF243425),
+    secondaryContainer = Color(0xFF3A4B3A),
+    onSecondaryContainer = Color(0xFFD4E8D2),
+    tertiary = Color(0xFFA1CED6),
+    onTertiary = Color(0xFF00363D),
+    tertiaryContainer = Color(0xFF1F4D54),
+    onTertiaryContainer = Color(0xFFBDEAF3),
+    error = md_theme_dark_error,
+    onError = md_theme_dark_onError,
+    errorContainer = md_theme_dark_errorContainer,
+    onErrorContainer = md_theme_dark_onErrorContainer,
+    background = Color(0xFF101510),
+    onBackground = Color(0xFFE0E4DC),
+    surface = Color(0xFF101510),
+    onSurface = Color(0xFFE0E4DC),
+    surfaceVariant = Color(0xFF414941),
+    onSurfaceVariant = Color(0xFFC1C9BE),
+    outline = Color(0xFF8B9389),
+    outlineVariant = Color(0xFF414941)
+)
+
+private val IndigoLightColorScheme = lightColorScheme(
+    primary = Color(0xFF3949AB),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFDEE0FF),
+    onPrimaryContainer = Color(0xFF000F5C),
+    secondary = Color(0xFF5A5D72),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFDFE1F9),
+    onSecondaryContainer = Color(0xFF171A2C),
+    tertiary = Color(0xFF76546E),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFD7F3),
+    onTertiaryContainer = Color(0xFF2D1228),
+    error = md_theme_light_error,
+    onError = md_theme_light_onError,
+    errorContainer = md_theme_light_errorContainer,
+    onErrorContainer = md_theme_light_onErrorContainer,
+    background = Color(0xFFFBF8FF),
+    onBackground = Color(0xFF1B1B21),
+    surface = Color(0xFFFBF8FF),
+    onSurface = Color(0xFF1B1B21),
+    surfaceVariant = Color(0xFFE3E1EC),
+    onSurfaceVariant = Color(0xFF46464F),
+    outline = Color(0xFF767680),
+    outlineVariant = Color(0xFFC7C5D0)
+)
+
+private val IndigoDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFBAC3FF),
+    onPrimary = Color(0xFF0B1F7A),
+    primaryContainer = Color(0xFF213191),
+    onPrimaryContainer = Color(0xFFDEE0FF),
+    secondary = Color(0xFFC3C5DD),
+    onSecondary = Color(0xFF2C2F42),
+    secondaryContainer = Color(0xFF424659),
+    onSecondaryContainer = Color(0xFFDFE1F9),
+    tertiary = Color(0xFFE5BAD8),
+    onTertiary = Color(0xFF44263E),
+    tertiaryContainer = Color(0xFF5D3C55),
+    onTertiaryContainer = Color(0xFFFFD7F3),
+    error = md_theme_dark_error,
+    onError = md_theme_dark_onError,
+    errorContainer = md_theme_dark_errorContainer,
+    onErrorContainer = md_theme_dark_onErrorContainer,
+    background = Color(0xFF121319),
+    onBackground = Color(0xFFE3E1E9),
+    surface = Color(0xFF121319),
+    onSurface = Color(0xFFE3E1E9),
+    surfaceVariant = Color(0xFF46464F),
+    onSurfaceVariant = Color(0xFFC7C5D0),
+    outline = Color(0xFF90909A),
+    outlineVariant = Color(0xFF46464F)
+)
+
+private val SlateLightColorScheme = lightColorScheme(
+    primary = Color(0xFF455A64),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFCFE6F1),
+    onPrimaryContainer = Color(0xFF061E27),
+    secondary = Color(0xFF526067),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD5E5ED),
+    onSecondaryContainer = Color(0xFF0F1D23),
+    tertiary = Color(0xFF635A70),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFE9DEF8),
+    onTertiaryContainer = Color(0xFF1F182B),
+    error = md_theme_light_error,
+    onError = md_theme_light_onError,
+    errorContainer = md_theme_light_errorContainer,
+    onErrorContainer = md_theme_light_onErrorContainer,
+    background = Color(0xFFF7FAFC),
+    onBackground = Color(0xFF181C1E),
+    surface = Color(0xFFF7FAFC),
+    onSurface = Color(0xFF181C1E),
+    surfaceVariant = Color(0xFFDCE4E8),
+    onSurfaceVariant = Color(0xFF40484C),
+    outline = Color(0xFF70787D),
+    outlineVariant = Color(0xFFC0C8CC)
+)
+
+private val SlateDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFB3CAD5),
+    onPrimary = Color(0xFF1C333D),
+    primaryContainer = Color(0xFF334954),
+    onPrimaryContainer = Color(0xFFCFE6F1),
+    secondary = Color(0xFFB9C9D1),
+    onSecondary = Color(0xFF243239),
+    secondaryContainer = Color(0xFF3A4950),
+    onSecondaryContainer = Color(0xFFD5E5ED),
+    tertiary = Color(0xFFCDC2DC),
+    onTertiary = Color(0xFF342C40),
+    tertiaryContainer = Color(0xFF4B4358),
+    onTertiaryContainer = Color(0xFFE9DEF8),
+    error = md_theme_dark_error,
+    onError = md_theme_dark_onError,
+    errorContainer = md_theme_dark_errorContainer,
+    onErrorContainer = md_theme_dark_onErrorContainer,
+    background = Color(0xFF101416),
+    onBackground = Color(0xFFE0E3E5),
+    surface = Color(0xFF101416),
+    onSurface = Color(0xFFE0E3E5),
+    surfaceVariant = Color(0xFF40484C),
+    onSurfaceVariant = Color(0xFFC0C8CC),
+    outline = Color(0xFF8A9296),
+    outlineVariant = Color(0xFF40484C)
+)
+
 private fun selectSeedScheme(seed: AppColorSeed, darkTheme: Boolean): ColorScheme {
     return when (seed) {
         AppColorSeed.TEAL -> if (darkTheme) TealDarkColorScheme else TealLightColorScheme
@@ -315,15 +482,20 @@ private fun selectSeedScheme(seed: AppColorSeed, darkTheme: Boolean): ColorSchem
         AppColorSeed.VIOLET -> if (darkTheme) VioletDarkColorScheme else VioletLightColorScheme
         AppColorSeed.AMBER -> if (darkTheme) AmberDarkColorScheme else AmberLightColorScheme
         AppColorSeed.ROSE -> if (darkTheme) RoseDarkColorScheme else RoseLightColorScheme
+        AppColorSeed.FOREST -> if (darkTheme) ForestDarkColorScheme else ForestLightColorScheme
+        AppColorSeed.INDIGO -> if (darkTheme) IndigoDarkColorScheme else IndigoLightColorScheme
+        AppColorSeed.SLATE -> if (darkTheme) SlateDarkColorScheme else SlateLightColorScheme
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ClipBoxTheme(
     themeMode: String = "system",
     amoledBlack: Boolean = false,
     dynamicColor: Boolean = true,
     colorSeed: String = "teal",
+    uiShapeStyle: String = "expressive",
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -369,8 +541,10 @@ fun ClipBoxTheme(
         }
     }
 
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
+        shapes = UiShapeStyle.fromKey(uiShapeStyle).toMaterialShapes(),
         typography = Typography,
         content = content
     )

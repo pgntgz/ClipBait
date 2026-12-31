@@ -31,6 +31,7 @@ import me.pj.jqb.data.repo.DecoySourceType
 import me.pj.jqb.data.repo.ReleaseUpdateInfo
 import me.pj.jqb.data.repo.SmartAppClassifier
 import me.pj.jqb.data.repo.UpdateChecker
+import me.pj.jqb.data.repo.VendorDirectory
 import me.pj.jqb.data.repo.WikiRandomFetcher
 import me.pj.jqb.hook.DecoyGenerator
 import me.pj.jqb.model.ActionType
@@ -73,6 +74,25 @@ data class FavoriteOffenderStat(
     val usageMinutes: Int,
     val favoriteScore: Int,
     val scoreDetail: String
+)
+
+@Immutable
+data class VendorInterceptStat(
+    val vendorId: String,
+    val vendorName: String,
+    val badgeLetter: String,
+    val totalCount: Int,
+    val appCount: Int,
+    val topPackageName: String,
+    val topAppName: String,
+    val apps: List<AppInterceptStat> = emptyList()
+)
+
+@Immutable
+data class NotificationDeepLinkTarget(
+    val recordId: Long,
+    val packageName: String,
+    val record: AuditRecord?
 )
 
 @Stable
@@ -133,6 +153,38 @@ class MainViewModel : ViewModel() {
                 stat.copy(appName = resolvedName)
             }
         }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // "厂商积分榜" — aggregates intercepts by company/vendor via lightweight offline VendorDirectory
+    val vendorOffenders: StateFlow<List<VendorInterceptStat>> = combine(
+        dao.getTopOffenders(60),
+        configState.map { it.settings.language }.distinctUntilChanged()
+    ) { allAppStats, lang ->
+        if (allAppStats.isEmpty()) return@combine emptyList()
+        val isEn = resolveIsEnglish(lang)
+        allAppStats
+            .groupBy { VendorDirectory.resolve(it.packageName) }
+            .map { (vendor, apps) ->
+                val resolvedApps = apps.map { stat ->
+                    stat.copy(appName = AppIconCache.resolveLabel(app, stat.packageName, stat.appName))
+                }.sortedByDescending { it.count }
+                val totalHits = resolvedApps.sumOf { it.count }
+                val topApp = resolvedApps.first()
+                VendorInterceptStat(
+                    vendorId = vendor.id,
+                    vendorName = vendor.displayName(isEn),
+                    badgeLetter = vendor.badgeLetter,
+                    totalCount = totalHits,
+                    appCount = resolvedApps.size,
+                    topPackageName = topApp.packageName,
+                    topAppName = topApp.appName,
+                    apps = resolvedApps
+                )
+            }
+            .sortedByDescending { it.totalCount }
+            .take(8)
+    }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -213,6 +265,38 @@ class MainViewModel : ViewModel() {
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
 
+    private val _pendingDeepLink = MutableStateFlow<NotificationDeepLinkTarget?>(null)
+    val pendingDeepLink: StateFlow<NotificationDeepLinkTarget?> = _pendingDeepLink.asStateFlow()
+
+    fun openInterceptFromNotification(recordId: Long, packageName: String) {
+        if (recordId <= 0L && packageName.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val rawRecord = when {
+                recordId > 0L -> dao.getById(recordId)
+                    ?: if (packageName.isNotBlank()) dao.getLatestByPackage(packageName) else null
+                packageName.isNotBlank() -> dao.getLatestByPackage(packageName)
+                else -> null
+            }
+            val resolvedRecord = rawRecord?.let { rec ->
+                val resolvedName = AppIconCache.resolveLabel(app, rec.packageName, rec.appName)
+                val cleanedPayload = rec.spoofedPayload?.let { DecoyGenerator.stripLegacyPrefix(it) }
+                rec.copy(appName = resolvedName, spoofedPayload = cleanedPayload)
+            }
+            val targetPkg = resolvedRecord?.packageName ?: packageName
+            if (targetPkg.isNotBlank()) {
+                _pendingDeepLink.value = NotificationDeepLinkTarget(
+                    recordId = resolvedRecord?.id ?: recordId,
+                    packageName = targetPkg,
+                    record = resolvedRecord
+                )
+            }
+        }
+    }
+
+    fun consumePendingDeepLink() {
+        _pendingDeepLink.value = null
+    }
+
     init {
         refreshUsagePermissionState()
         loadInstalledApps()
@@ -283,6 +367,7 @@ class MainViewModel : ViewModel() {
     fun hasUsageStatsPermission(): Boolean {
         return try {
             val appOps = app.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
+            @Suppress("DEPRECATION")
             val mode = appOps.unsafeCheckOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
                 Process.myUid(),
@@ -526,6 +611,66 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    fun setBypassPasswordManagers(enabled: Boolean) {
+        viewModelScope.launch {
+            configRepo.setBypassPasswordManagers(enabled)
+        }
+    }
+
+    fun setCardStyle(style: String) {
+        viewModelScope.launch {
+            configRepo.setCardStyle(style)
+        }
+    }
+
+    fun setListDensity(density: String) {
+        viewModelScope.launch {
+            configRepo.setListDensity(density)
+        }
+    }
+
+    fun setDedupeWindowMs(ms: Long) {
+        viewModelScope.launch {
+            configRepo.setDedupeWindowMs(ms)
+        }
+    }
+
+    fun setPosterLayout(layout: String) {
+        viewModelScope.launch {
+            configRepo.setPosterLayout(layout)
+        }
+    }
+
+    fun setPosterTheme(theme: String) {
+        viewModelScope.launch {
+            configRepo.setPosterTheme(theme)
+        }
+    }
+
+    fun setPosterTopCount(count: Int) {
+        viewModelScope.launch {
+            configRepo.setPosterTopCount(count)
+        }
+    }
+
+    fun setAlertCooldownMs(ms: Long) {
+        viewModelScope.launch {
+            configRepo.setAlertCooldownMs(ms)
+        }
+    }
+
+    fun setDefaultBoardTab(tab: Int) {
+        viewModelScope.launch {
+            configRepo.setDefaultBoardTab(tab)
+        }
+    }
+
+    fun setMaxDisplayRecords(limit: Int) {
+        viewModelScope.launch {
+            configRepo.setMaxDisplayRecords(limit)
+        }
+    }
+
     fun setProtectionPaused(paused: Boolean) {
         viewModelScope.launch {
             configRepo.setProtectionPaused(paused)
@@ -560,6 +705,30 @@ class MainViewModel : ViewModel() {
     fun setColorSeed(seed: String) {
         viewModelScope.launch {
             configRepo.setColorSeed(seed)
+        }
+    }
+
+    fun setUiShapeStyle(style: String) {
+        viewModelScope.launch {
+            configRepo.setUiShapeStyle(style)
+        }
+    }
+
+    fun setSettingsIconStyle(style: String) {
+        viewModelScope.launch {
+            configRepo.setSettingsIconStyle(style)
+        }
+    }
+
+    fun setSettingsIconShape(shape: String) {
+        viewModelScope.launch {
+            configRepo.setSettingsIconShape(shape)
+        }
+    }
+
+    fun setBouncyMotionEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            configRepo.setBouncyMotionEnabled(enabled)
         }
     }
 
@@ -653,6 +822,21 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    fun applyVendorBatchAction(packages: List<String>, action: ActionType, vendorName: String) {
+        if (packages.isEmpty()) return
+        viewModelScope.launch {
+            val map = packages.associateWith { action }
+            configRepo.applyBatchAppActions(map, description = "$vendorName 批量规则")
+            loadInstalledApps()
+        }
+    }
+
+    fun setTrustWindowMs(windowMs: Long) {
+        viewModelScope.launch {
+            configRepo.setTrustWindowMs(windowMs)
+        }
+    }
+
     fun setResumeWindowMs(windowMs: Long) {
         viewModelScope.launch {
             configRepo.setResumeWindowMs(windowMs)
@@ -686,6 +870,8 @@ class MainViewModel : ViewModel() {
 
     fun generatePosterNow(
         styleOverride: String? = null,
+        layoutOverride: String? = null,
+        themeOverride: String? = null,
         onResult: (PosterGenerationResult) -> Unit
     ) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -693,10 +879,15 @@ class MainViewModel : ViewModel() {
             val auditCfg = cfg.settings.auditLog
             val isEn = resolveIsEnglish(cfg.settings.language)
             val totalCount = dao.getTotalCountSnapshot()
-            val offenders = dao.getTopOffendersSnapshot(6).map { stat ->
+            val topLimit = auditCfg.posterTopCount.coerceIn(3, 10)
+            val offenders = dao.getTopOffendersSnapshot(topLimit).map { stat ->
                 stat.copy(appName = AppIconCache.resolveLabel(app, stat.packageName, stat.appName))
             }
+            val vendors = vendorOffenders.value
+            val favorites = favoriteOffenders.value
             val effectiveStyle = styleOverride ?: auditCfg.posterPeriodStyle
+            val effectiveLayout = layoutOverride ?: auditCfg.posterLayout
+            val effectiveTheme = themeOverride ?: auditCfg.posterTheme
             val result = HallOfFamePosterGenerator.generateAndNotify(
                 context = app,
                 offenders = offenders,
@@ -704,7 +895,11 @@ class MainViewModel : ViewModel() {
                 periodStyle = effectiveStyle,
                 intervalDays = if (auditCfg.retentionDays <= 0) 0 else auditCfg.posterIntervalDays,
                 isEn = isEn,
-                postNotification = true
+                postNotification = true,
+                layoutStyle = effectiveLayout,
+                themeStyle = effectiveTheme,
+                vendors = vendors,
+                favorites = favorites
             )
             configRepo.markPosterGeneratedNow(System.currentTimeMillis())
             withContext(Dispatchers.Main) {

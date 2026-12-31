@@ -1,5 +1,6 @@
 package me.pj.jqb.ui.components
 
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.Canvas
@@ -26,11 +27,41 @@ import kotlin.random.Random
 
 /**
  * Immediate, zero-lag tactile feedback that bypasses view hierarchy delays.
+ * Uses Android 14+ expressive haptic constants (SEGMENT_TICK, TOGGLE_ON/OFF, CONFIRM, REJECT)
+ * with crisp fallbacks on older versions.
  */
-fun View.tickHaptic(enabled: Boolean = true, confirm: Boolean = false) {
+fun View.tickHaptic(
+    enabled: Boolean = true,
+    confirm: Boolean = false,
+    reject: Boolean = false,
+    segment: Boolean = false
+) {
     if (!enabled) return
-    val constant = if (confirm) {
-        HapticFeedbackConstants.CONFIRM
+    val constant = when {
+        reject -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.REJECT
+        } else {
+            HapticFeedbackConstants.LONG_PRESS
+        }
+        confirm -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.CONTEXT_CLICK
+        }
+        segment -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            HapticFeedbackConstants.SEGMENT_TICK
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        else -> HapticFeedbackConstants.KEYBOARD_TAP
+    }
+    performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+}
+
+fun View.toggleHaptic(enabled: Boolean = true, checked: Boolean) {
+    if (!enabled) return
+    val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (checked) HapticFeedbackConstants.TOGGLE_ON else HapticFeedbackConstants.TOGGLE_OFF
     } else {
         HapticFeedbackConstants.KEYBOARD_TAP
     }

@@ -18,6 +18,7 @@ import android.os.PowerManager
 import android.os.UserHandle
 import android.util.AtomicFile
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Toast
@@ -68,9 +69,15 @@ object SystemServerHook {
     private val uidLongPressTimeMap = ConcurrentHashMap<Int, Long>()
     private val pkgLongPressTimeMap = ConcurrentHashMap<String, Long>()
 
-    // 2. Active PopupWindow / FloatingToolbar / ContextMenu window tracking per package
-    private val activePopupWindowTokens = ConcurrentHashMap<IBinder, String>()
+    // 2. Active PopupWindow / FloatingToolbar / ContextMenu window tracking per package (with expiry)
+    private data class PopupTokenEntry(val pkg: String, val timestamp: Long)
+    private val activePopupWindowTokens = ConcurrentHashMap<IBinder, PopupTokenEntry>()
     private val pkgPopupWindowTimeMap = ConcurrentHashMap<String, Long>()
+
+    // 2b. Hardware keyboard / Bluetooth keyboard / scrcpy Ctrl+V & KEYCODE_PASTE tracking
+    private val pkgKeyboardPasteTimeMap = ConcurrentHashMap<String, Long>()
+    @Volatile
+    private var lastKeyboardPasteTime: Long = 0L
 
     // 3. Physical touch-hold tracking via PointerEventListener
     @Volatile
@@ -104,10 +111,28 @@ object SystemServerHook {
         uidLongPressTimeMap.clear()
         pkgLongPressTimeMap.clear()
         pkgPopupWindowTimeMap.clear()
+        pkgKeyboardPasteTimeMap.clear()
         activePopupWindowTokens.clear()
         lastVerifiedPasteTimeMap.clear()
         lastPhysicalLongPressTime = 0L
+        lastKeyboardPasteTime = 0L
         touchDownTimestamp = 0L
+    }
+
+    private fun hasActiveValidPopupToken(pkg: String, now: Long): Boolean {
+        var found = false
+        val iterator = activePopupWindowTokens.entries.iterator()
+        while (iterator.hasNext()) {
+            val (binder, entry) = iterator.next()
+            val expired = (now - entry.timestamp) > 15_000L
+            val dead = try { !binder.isBinderAlive } catch (_: Throwable) { true }
+            if (expired || dead) {
+                iterator.remove()
+            } else if (entry.pkg == pkg) {
+                found = true
+            }
+        }
+        return found
     }
 
     private fun isExplicitPasteToolbarTitle(title: String): Boolean {
@@ -144,6 +169,21 @@ object SystemServerHook {
 
     // Cache of verified input method packages to unconditionally bypass
     private val imePackageSet = ConcurrentHashMap.newKeySet<String>()
+
+    // Common password managers that legitimately copy/verify OTPs & passwords
+    private val PASSWORD_MANAGER_PACKAGES = setOf(
+        "com.x8bit.bitwarden",
+        "com.x8bit.bitwarden.beta",
+        "com.kunzisoft.keepass.free",
+        "com.kunzisoft.keepass.libre",
+        "com.kunzisoft.keepass.pro",
+        "keepass2android.keepass2android",
+        "com.onepassword.android",
+        "proton.android.pass",
+        "com.enpass.android",
+        "com.lastpass.lpandroid",
+        "com.dashlane"
+    )
 
     // System cross-device clipboard sync services (Issue #3: Xiaomi HyperConnect, OPPO/vivo/Huawei/Samsung/Microsoft)
     private val CROSS_DEVICE_SYNC_PACKAGES = setOf(
@@ -386,7 +426,7 @@ object SystemServerHook {
                                         val clientBinder = (param.args.getOrNull(1) as? android.os.IInterface)?.asBinder()
                                             ?: (param.args.getOrNull(1) as? IBinder)
                                         if (clientBinder != null) {
-                                            activePopupWindowTokens[clientBinder] = pkg
+                                            activePopupWindowTokens[clientBinder] = PopupTokenEntry(pkg, now)
                                         }
                                     }
                                 } catch (_: Throwable) {
@@ -402,9 +442,10 @@ object SystemServerHook {
                                     val clientBinder = (param.args.getOrNull(1) as? android.os.IInterface)?.asBinder()
                                         ?: (param.args.getOrNull(1) as? IBinder)
                                     if (clientBinder != null) {
-                                        val popupPkg = activePopupWindowTokens[clientBinder]
-                                        if (popupPkg != null) {
-                                            pkgPopupWindowTimeMap[popupPkg] = now
+                                        val popupEntry = activePopupWindowTokens[clientBinder]
+                                        if (popupEntry != null) {
+                                            activePopupWindowTokens[clientBinder] = popupEntry.copy(timestamp = now)
+                                            pkgPopupWindowTimeMap[popupEntry.pkg] = now
                                         }
                                     }
                                     val attrs = param.args.firstOrNull { it is WindowManager.LayoutParams }
@@ -429,11 +470,11 @@ object SystemServerHook {
                                         val binder = (arg as? android.os.IInterface)?.asBinder()
                                             ?: (arg as? IBinder)
                                         if (binder != null) {
-                                            val pkg = activePopupWindowTokens.remove(binder)
-                                            if (pkg != null) {
+                                            val popupEntry = activePopupWindowTokens.remove(binder)
+                                            if (popupEntry != null) {
                                                 // Refresh timestamp on verified paste popup dismissal so the "Paste" button's
                                                 // onClick handler (which runs right as the popup closes) is recognized.
-                                                pkgPopupWindowTimeMap[pkg] = System.currentTimeMillis()
+                                                pkgPopupWindowTimeMap[popupEntry.pkg] = System.currentTimeMillis()
                                             }
                                         }
                                     }
@@ -477,6 +518,39 @@ object SystemServerHook {
                     }
                 }
             }
+        }
+
+        // Hook PhoneWindowManager.interceptKeyBeforeDispatching for hardware Ctrl+V / KEYCODE_PASTE
+        try {
+            val pwmClass = XposedHelpers.findClassIfExists(
+                "com.android.server.policy.PhoneWindowManager",
+                classLoader
+            )
+            if (pwmClass != null) {
+                for (method in pwmClass.declaredMethods) {
+                    if (method.name == "interceptKeyBeforeDispatching") {
+                        XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                            override fun beforeHookedMethod(param: MethodHookParam) {
+                                try {
+                                    val event = param.args.firstOrNull { it is KeyEvent } as? KeyEvent ?: return
+                                    if (event.action != KeyEvent.ACTION_DOWN) return
+                                    val isPasteKey = event.keyCode == KeyEvent.KEYCODE_PASTE ||
+                                        (event.keyCode == KeyEvent.KEYCODE_V && event.isCtrlPressed)
+                                    if (isPasteKey) {
+                                        val now = System.currentTimeMillis()
+                                        lastKeyboardPasteTime = now
+                                        if (currentTopPackage.isNotEmpty()) {
+                                            pkgKeyboardPasteTimeMap[currentTopPackage] = now
+                                        }
+                                    }
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        })
+                    }
+                }
+            }
+        } catch (_: Throwable) {
         }
 
         // Hook performHapticFeedback / performHapticFeedbackAsync across Session, WMS, and PhoneWindowManager
@@ -915,7 +989,11 @@ object SystemServerHook {
             return true
         }
 
-        if (activePopupWindowTokens.containsValue(pkg)) {
+        if (hasActiveValidPopupToken(pkg, now)) {
+            return true
+        }
+        val lastKbPaste = maxOf(pkgKeyboardPasteTimeMap[pkg] ?: 0L, lastKeyboardPasteTime)
+        if (lastKbPaste > lastPasteRead && (now - lastKbPaste) in 0..1200L) {
             return true
         }
         val lastPopup = pkgPopupWindowTimeMap[pkg] ?: 0L
@@ -1036,11 +1114,14 @@ object SystemServerHook {
         } catch (_: Throwable) {
         }
         val ctx = systemContext ?: return fallbackPkg
+        val token = Binder.clearCallingIdentity()
         return try {
             val am = ctx.getSystemService(android.app.ActivityManager::class.java)
             am?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName ?: fallbackPkg
         } catch (_: Throwable) {
             fallbackPkg
+        } finally {
+            Binder.restoreCallingIdentity(token)
         }
     }
 
@@ -1077,6 +1158,9 @@ object SystemServerHook {
             return true
         }
         if (currentConfig.settings.bypassCrossDeviceSync && pkg in CROSS_DEVICE_SYNC_PACKAGES) {
+            return true
+        }
+        if (currentConfig.settings.bypassPasswordManagers && pkg in PASSWORD_MANAGER_PACKAGES) {
             return true
         }
         refreshImeCacheIfStale()
@@ -1315,9 +1399,10 @@ object SystemServerHook {
         if (!currentConfig.settings.auditLog.enabled && alertMode == "off") return
         val ctx = systemContext ?: return
         val now = System.currentTimeMillis()
+        val dedupeWindow = currentConfig.settings.smartDetect.dedupeWindowMs.coerceIn(100L, 10_000L)
         val lastReport = lastReportTimeMap[pkg] ?: 0L
-        if (now - lastReport in 0..600L) {
-            // Suppress duplicate log broadcasts within a 600ms multi-read probe burst
+        if (now - lastReport in 0..dedupeWindow) {
+            // Suppress duplicate log broadcasts within configured multi-read probe burst window
             return
         }
         lastReportTimeMap[pkg] = now

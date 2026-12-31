@@ -201,6 +201,14 @@ class ConfigRepository(private val context: Context) {
         }
     }
 
+    suspend fun setBypassPasswordManagers(enabled: Boolean) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(bypassPasswordManagers = enabled)
+            )
+        }
+    }
+
     suspend fun setProtectionPaused(paused: Boolean) = withContext(Dispatchers.IO) {
         updateConfig { current ->
             current.copy(
@@ -241,10 +249,130 @@ class ConfigRepository(private val context: Context) {
     }
 
     suspend fun setColorSeed(seed: String) = withContext(Dispatchers.IO) {
-        val valid = if (seed in setOf("teal", "blue", "violet", "amber", "rose")) seed else "teal"
+        val valid = if (seed in setOf("teal", "blue", "violet", "amber", "rose", "forest", "indigo", "slate")) seed else "teal"
         updateConfig { current ->
             current.copy(
                 settings = current.settings.copy(colorSeed = valid)
+            )
+        }
+    }
+
+    suspend fun setUiShapeStyle(style: String) = withContext(Dispatchers.IO) {
+        val valid = if (style in setOf("expressive", "balanced", "crisp")) style else "expressive"
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(uiShapeStyle = valid)
+            )
+        }
+    }
+
+    suspend fun setSettingsIconStyle(style: String) = withContext(Dispatchers.IO) {
+        val valid = if (style in setOf("unified_tonal", "colorful_unified", "minimal_plain", "outlined_frame", "expressive_varied")) style else "colorful_unified"
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(settingsIconStyle = valid)
+            )
+        }
+    }
+
+    suspend fun setSettingsIconShape(shape: String) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(settingsIconShape = shape)
+            )
+        }
+    }
+
+    suspend fun setBouncyMotionEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(bouncyMotionEnabled = enabled)
+            )
+        }
+    }
+
+    suspend fun setCardStyle(style: String) = withContext(Dispatchers.IO) {
+        val valid = if (style in setOf("tonal", "outlined", "elevated")) style else "tonal"
+        updateConfig { current ->
+            current.copy(settings = current.settings.copy(cardStyle = valid))
+        }
+    }
+
+    suspend fun setListDensity(density: String) = withContext(Dispatchers.IO) {
+        val valid = if (density in setOf("compact", "comfortable", "spacious")) density else "comfortable"
+        updateConfig { current ->
+            current.copy(settings = current.settings.copy(listDensity = valid))
+        }
+    }
+
+    suspend fun setDedupeWindowMs(ms: Long) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    smartDetect = current.settings.smartDetect.copy(dedupeWindowMs = ms.coerceIn(100L, 10_000L))
+                )
+            )
+        }
+    }
+
+    suspend fun setPosterLayout(layout: String) = withContext(Dispatchers.IO) {
+        val valid = if (layout in setOf("classic", "split_dual", "vendor_grid", "minimal_card")) layout else "classic"
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    auditLog = current.settings.auditLog.copy(posterLayout = valid)
+                )
+            )
+        }
+    }
+
+    suspend fun setPosterTheme(theme: String) = withContext(Dispatchers.IO) {
+        val valid = if (theme in setOf("emerald", "editorial_light", "crimson_gold", "obsidian")) theme else "emerald"
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    auditLog = current.settings.auditLog.copy(posterTheme = valid)
+                )
+            )
+        }
+    }
+
+    suspend fun setPosterTopCount(count: Int) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    auditLog = current.settings.auditLog.copy(posterTopCount = count.coerceIn(3, 12))
+                )
+            )
+        }
+    }
+
+    suspend fun setAlertCooldownMs(ms: Long) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    auditLog = current.settings.auditLog.copy(alertCooldownMs = ms.coerceIn(500L, 30_000L))
+                )
+            )
+        }
+    }
+
+    suspend fun setDefaultBoardTab(tab: Int) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    auditLog = current.settings.auditLog.copy(defaultBoardTab = tab.coerceIn(0, 2))
+                )
+            )
+        }
+    }
+
+    suspend fun setMaxDisplayRecords(limit: Int) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    auditLog = current.settings.auditLog.copy(maxDisplayRecords = limit.coerceIn(50, 1000))
+                )
             )
         }
     }
@@ -378,6 +506,16 @@ class ConfigRepository(private val context: Context) {
             current.copy(
                 settings = current.settings.copy(
                     auditLog = current.settings.auditLog.copy(hapticEnabled = enabled)
+                )
+            )
+        }
+    }
+
+    suspend fun setTrustWindowMs(windowMs: Long) = withContext(Dispatchers.IO) {
+        updateConfig { current ->
+            current.copy(
+                settings = current.settings.copy(
+                    smartDetect = current.settings.smartDetect.copy(trustWindowMs = windowMs.coerceIn(100L, 2000L))
                 )
             )
         }

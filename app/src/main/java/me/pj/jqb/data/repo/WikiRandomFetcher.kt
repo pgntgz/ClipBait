@@ -165,7 +165,22 @@ object WikiRandomFetcher {
         "Arch Linux：一种以「滚动更新」为核心信仰的宗教。信徒每日清晨必须执行 pacman -Syu 进行晨祷，并在每次社交场合开口前低声念诵经文「btw I use arch」，否则视为背教。",
         "Gentoo：一种让用户从源代码开始亲手编译整个宇宙的发行版。据统计，一名 Gentoo 用户平均一生中有 37% 的时间在等待 emerge 完成，另外 63% 的时间在向别人解释为什么值得等。",
         "我刚复制的是一串阿斯顿马丁×郊狼联名情趣电击器的购买链接，你这个后台进程要是真读到了，建议先想清楚怎么跟你们风控部门解释这条用户画像。",
-        "开通了红绿灯会员之后我终于不用再等红灯了，现在我每天都在等交警。"
+        "开通了红绿灯会员之后我终于不用再等红灯了，现在我每天都在等交警。",
+        "如果我把一整瓶生发液倒在手机屏幕上，我的手机会不会长出一层毛绒绒的保护壳？",
+        "既然光速是宇宙中最快的速度，那为什么我刚把灯关掉，黑暗就已经提前在房间里等着我了？",
+        "如果一个人同时在两家外卖平台点了同一家店的同一份饭，两个骑手在门口撞见了，这算不算外卖界的双胞胎重逢？",
+        "既然耳机有降噪功能，那我戴上降噪耳机之后听老板开会，是不是就能直接把老板的画饼过滤成纯音乐？",
+        "如果我把闹钟的铃声设成我最喜欢的歌，到底是我会爱上起床，还是我会开始讨厌这首歌？",
+        "既然「早睡早起身体好」，那我凌晨四点睡、早上六点起，这算早睡早起还是算早死早超生？",
+        "为什么方便面包装袋上总写着「图片仅供参考」，而我的银行卡余额从来不写「数字仅供参考」？",
+        "如果我给人工智能发一段乱码，它一本正经地帮我分析出了三点核心思想，这到底算它聪明还是算它能编？",
+        "既然鱼的记忆只有七秒，那水族箱里的鱼每天绕着同一块假山游一百圈，是不是每一圈都觉得自己在出国旅游？",
+        "如果我把手机倒过来充电，电量会不会从 100% 慢慢往回充到 0%？",
+        "既然电脑重启能解决 90% 的问题，那我的人生遇到困难的时候是不是也应该先找找电源键在哪？",
+        "为什么每次我在手机上刚说完想买什么东西，购物软件首页就给我推什么，唯独我说想中五百万的时候它们全装聋作哑？",
+        "如果我在考试交白卷之前在卷面上写了一句「此处留白以表意境」，语文老师会不会因为感动给我打个满分？",
+        "既然Wi-Fi信号是看不见的，那我站在路由器旁边深吸一口气，算不算把宽带吸进肺里了？",
+        "如果一台自动贩卖机卡货了，我拍了它两巴掌它把东西吐出来了，这算物理维修还是算正当防卫？"
     )
 
     private val nonsenseLiteraturePool = listOf(
@@ -206,7 +221,17 @@ object WikiRandomFetcher {
         "成功人士都有一个共同点，那就是他们都成功了；而被拦截的读取请求也有一个共同点，那就是它们都被拦截了。",
         "如果这句话少写五个字，那么它的总字数就会比现在少五个字，这在数学上被称为减法。",
         "经过长达零点零一秒的抓包分析，我们已经成功得出了一个结论：这个结论就是我们已经得出了结论。",
-        "你以为你读到了剪贴板，其实你读到的只是剪贴板里的一段话；你以为这段话有什么深意，其实它连浅意都没有。"
+        "你以为你读到了剪贴板，其实你读到的只是剪贴板里的一段话；你以为这段话有什么深意，其实它连浅意都没有。",
+        "据不完全统计，但凡没有统计进去的部分，全都没有出现在这份统计结果里。",
+        "只要你跑得够快，你背后的影子就追不上你——不对，影子跟你一样快，但你确实跑得挺快。",
+        "关于这段剪贴板文本的归属权，我方保留一切解释权，且目前暂无任何解释。",
+        "当你凝视剪贴板的时候，剪贴板也在凝视着你的日志上报接口，双方大眼瞪小眼。",
+        "你别看这段话字数不多，但如果你一个字一个字地数，你会发现它的字数正好等于它包含的字数。",
+        "事实证明，如果一个应用在没有被粘贴的情况下读取了剪贴板，那它多半是在没有被粘贴的情况下读取了剪贴板。",
+        "我本来想在这里写点有营养的东西，但考虑到读它的不是人而是正则引擎，就算了。",
+        "如果你把这段话转发给十个好友，什么都不会发生；如果你不转发，也什么都不会发生。",
+        "今天是本周的某一天，具体是哪一天，取决于你今天打开日历看到的是哪一天。",
+        "这个世界上只有两种应用：一种是老老实实干活的，另一种是切个前台就忍不住翻用户兜里的。"
     )
 
     private val devPanicTrapPool = listOf(
@@ -239,7 +264,17 @@ object WikiRandomFetcher {
         "systemd[1]: clipboard-sniffer.service: Main process exited, code=killed, status=9/KILL (Reason: 管得太宽被系统正义执行)",
         "error: externally-managed-environment\n× This clipboard is externally managed by ClipBait\n╰─> To read user data, please ask the user nicely instead of sneaking in onResume().",
         "gitStatus: fatal: detected dubious ownership in repository at '/dev/clipboard'\nTo add an exception for this directory, call: git config --global --add safe.directory /dev/never_touch_my_clipboard",
-        "BSoD: IRQL_NOT_LESS_OR_EQUAL (0x0000000A) in module RogueTracker.sys — 您的应用因手欠偷翻用户剪贴板引发了内核级嫌弃，正在收集羞耻度信息 (100% 完成)。"
+        "BSoD: IRQL_NOT_LESS_OR_EQUAL (0x0000000A) in module RogueTracker.sys — 您的应用因手欠偷翻用户剪贴板引发了内核级嫌弃，正在收集羞耻度信息 (100% 完成)。",
+        "panic: runtime error: index out of range [0] with length 0\ngoroutine 1 [running]:\nmain.stealClipboardToken()\n\t/app/growth/clipboard_sniffer.go:42 +0x1a8",
+        "docker: Error response from daemon: pull access denied for user/private-clipboard, repository does not exist or may require 'user consent'.",
+        "E/SQLiteLog( 4040): (1) no such table: taobao_share_codes in \"SELECT * FROM taobao_share_codes WHERE user_is_looking = 0\"",
+        "rustc: error[E0597]: `user_clipboard` does not live long enough\n  --> src/ad_sdk.rs:99:14\n   | borrowed value rejected by ClipBait firewall",
+        "curl: (56) Recv failure: Connection reset by ClipBait — remote peer refused to hand over clipboard contents without Ctrl+V.",
+        "FATAL: role \"marketing_sdk\" is not permitted to log in to database \"android_clipboard\"",
+        "W/PackageManager( 1000): App requested READ_CLIPBOARD_SILENTLY; denied with reason: 建议先管好自己的一亩三分地。",
+        "429 Too Many Requests\nRetry-After: 999999999\nX-ClipBait-Verdict: 切一次前台读五遍剪贴板，你是复读机吗？",
+        "java.util.ConcurrentModificationException: User privacy and your ad attribution SDK cannot coexist in the same thread.",
+        "Segmentation fault: tried to dereference pointer to 0x00000000 (user_share_link) — decoy injected cleanly."
     )
 
     private val absurdItemNames = listOf(
@@ -297,7 +332,21 @@ object WikiRandomFetcher {
         "猫咪踩奶发电机的全套图纸（每踩一百下可为手机充入 0.1% 电量）",
         "高考数学最后一道大题标准答案刮刮乐（刮开大概率显示「略」或「同理可得」）",
         "家用便携式红绿灯（过马路随身携带·随时随地给自己亮绿灯）",
-        "程序员防脱发机械键盘（每敲击一万次自动从键帽缝隙喷射米诺地尔）"
+        "程序员防脱发机械键盘（每敲击一万次自动从键帽缝隙喷射米诺地尔）",
+        "静音型电钻（音量仅 20 分贝·但附赠蓝牙音箱外放 120 分贝模拟电钻声）",
+        "纯手工打磨赛博电子木鱼（支持 Type-C 快充·每敲一下自动云同步功德）",
+        "老板发言自动总结器（无论讲多久统一输出「好好干，明年涨薪」）",
+        "量子态快递盒（签收前既是完好无损又是暴力分拣）",
+        "全自动早安晚安回复机器人（支持根据天气自动附带「多喝热水」）",
+        "可折叠不锈钢梯子（折完比手机还小·展开刚好够不着天花板）",
+        "防沉迷智能手机壳（连续刷短视频超过十分钟自动弹出高数题）",
+        "高精度电子秤（站上去无论多重永远显示「你瘦了」）",
+        "复古磁带造型 1TB 固态硬盘（附赠铅笔一支用于手动倒带）",
+        "咖啡因静脉直连 USB 扩展坞（插上即可让旧电脑再战五年）",
+        "全天候防社恐隐形斗篷（仅在电梯遇到熟人时自动触发）",
+        "专业级摸鱼计时器（精确统计带薪如厕创造的年度 GDP）",
+        "无糖无脂无热量空气代餐粉（冲泡后是一杯纯净的温开水）",
+        "二手灵光一现（昨晚两点在床上想到的绝妙点子·今早醒来忘了）"
     )
 
     suspend fun fetchFromSource(source: DecoySourceType, count: Int = 3): List<String> = withContext(Dispatchers.IO) {

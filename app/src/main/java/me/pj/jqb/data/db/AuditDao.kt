@@ -27,6 +27,12 @@ interface AuditDao {
     @Query("SELECT COUNT(*) FROM audit_records WHERE packageName = :pkg AND timestamp = :ts")
     suspend fun countByPackageAndTimestamp(pkg: String, ts: Long): Int
 
+    @Query("SELECT * FROM audit_records WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): AuditRecord?
+
+    @Query("SELECT * FROM audit_records WHERE packageName = :pkg ORDER BY timestamp DESC LIMIT 1")
+    suspend fun getLatestByPackage(pkg: String): AuditRecord?
+
     @Query("SELECT * FROM audit_records ORDER BY timestamp DESC LIMIT :limit")
     fun getRecent(limit: Int = 200): Flow<List<AuditRecord>>
 

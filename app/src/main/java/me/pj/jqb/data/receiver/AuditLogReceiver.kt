@@ -26,9 +26,6 @@ import me.pj.jqb.ui.MainActivity
 
 class AuditLogReceiver : BroadcastReceiver() {
 
-    private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val json = Json { ignoreUnknownKeys = true }
-
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
 
@@ -64,7 +61,7 @@ class AuditLogReceiver : BroadcastReceiver() {
                         }
 
                         val db = AppDatabase.getInstance(context)
-                        db.auditDao().insert(
+                        val insertedId = db.auditDao().insert(
                             AuditRecord(
                                 packageName = packageName,
                                 appName = resolvedAppName,
@@ -99,7 +96,8 @@ class AuditLogReceiver : BroadcastReceiver() {
                             triggerReason = triggerReason,
                             spoofedPayload = spoofedPayload,
                             systemAlertShown = systemAlertShown,
-                            forceTest = false
+                            forceTest = false,
+                            recordDbId = insertedId
                         )
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -178,6 +176,9 @@ class AuditLogReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val json = Json { ignoreUnknownKeys = true }
+
         const val ACTION_LOG = "io.github.pgntgz.clipbait.ACTION_LOG"
         const val ACTION_BATCH_LOG = "io.github.pgntgz.clipbait.ACTION_BATCH_LOG"
         const val ACTION_REQUEST_CONFIG = "io.github.pgntgz.clipbait.ACTION_REQUEST_CONFIG"
@@ -186,6 +187,9 @@ class AuditLogReceiver : BroadcastReceiver() {
         const val ACTION_PULL_PENDING_LOGS = "io.github.pgntgz.clipbait.ACTION_PULL_PENDING_LOGS"
         const val ACTION_LOG_ACK = "io.github.pgntgz.clipbait.ACTION_LOG_ACK"
         const val ACTION_TEST_SYSTEM_ALERT = "io.github.pgntgz.clipbait.ACTION_TEST_SYSTEM_ALERT"
+
+        const val EXTRA_OPEN_RECORD_ID = "io.github.pgntgz.clipbait.EXTRA_OPEN_RECORD_ID"
+        const val EXTRA_OPEN_PACKAGE = "io.github.pgntgz.clipbait.EXTRA_OPEN_PACKAGE"
 
         private const val INTERCEPT_CHANNEL_ID = "clipbait_intercept_alerts"
 
@@ -207,7 +211,8 @@ class AuditLogReceiver : BroadcastReceiver() {
             spoofedPayload: String?,
             systemAlertShown: Boolean = false,
             forceTest: Boolean = false,
-            overrideMode: String? = null
+            overrideMode: String? = null,
+            recordDbId: Long = -1L
         ) {
             val cfg = ConfigRepository.getInstance(context).getConfig()
             val mode = overrideMode ?: cfg.settings.auditLog.effectiveAlertMode()
@@ -218,10 +223,11 @@ class AuditLogReceiver : BroadcastReceiver() {
             val triggerText = if (isEn) triggerType.displayNameEn else triggerType.displayName
             val now = System.currentTimeMillis()
 
+            val cooldownMs = cfg.settings.auditLog.alertCooldownMs.coerceIn(500L, 30_000L)
             when (mode) {
                 "toast" -> {
                     if (systemAlertShown && !forceTest) return
-                    if (!forceTest && (now - lastToastTime) <= 2500L) return
+                    if (!forceTest && (now - lastToastTime) <= cooldownMs) return
                     lastToastTime = now
                     val msg = if (isEn) {
                         if (actionType == "BLOCKED") {
@@ -246,7 +252,7 @@ class AuditLogReceiver : BroadcastReceiver() {
                 }
 
                 "notification" -> {
-                    if (!forceTest && (now - lastNotificationTime) <= 2000L) return
+                    if (!forceTest && (now - lastNotificationTime) <= cooldownMs) return
                     lastNotificationTime = now
                     postInterceptNotification(
                         context = context,
@@ -255,7 +261,8 @@ class AuditLogReceiver : BroadcastReceiver() {
                         actionType = actionType,
                         triggerText = triggerText,
                         spoofedPayload = spoofedPayload,
-                        isEn = isEn
+                        isEn = isEn,
+                        recordDbId = recordDbId
                     )
                 }
 
@@ -288,7 +295,8 @@ class AuditLogReceiver : BroadcastReceiver() {
             actionType: String,
             triggerText: String,
             spoofedPayload: String?,
-            isEn: Boolean
+            isEn: Boolean,
+            recordDbId: Long = -1L
         ) {
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -342,12 +350,18 @@ class AuditLogReceiver : BroadcastReceiver() {
                     }
                 }
 
+                val id = 2000 + (notificationIdSeq++ % 8)
                 val openIntent = Intent(context, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_OPEN_RECORD_ID, recordDbId)
+                    putExtra(EXTRA_OPEN_PACKAGE, packageName)
                 }
                 val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
                     (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-                val contentPendingIntent = PendingIntent.getActivity(context, 0, openIntent, pendingFlags)
+                val requestCode = if (recordDbId > 0L) (recordDbId % Int.MAX_VALUE).toInt() else id
+                val contentPendingIntent = PendingIntent.getActivity(context, requestCode, openIntent, pendingFlags)
 
                 val notification = NotificationCompat.Builder(context, INTERCEPT_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_clipbait)
@@ -359,7 +373,6 @@ class AuditLogReceiver : BroadcastReceiver() {
                     .setContentIntent(contentPendingIntent)
                     .build()
 
-                val id = 2000 + (notificationIdSeq++ % 5)
                 nm.notify(id, notification)
             } catch (_: Throwable) {
             }

@@ -36,7 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "clipbox.db"
                 )
                     .addMigrations(MIGRATION_1_2)
-                    .fallbackToDestructiveMigration()
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { instance = it }
             }

@@ -1,5 +1,6 @@
 package me.pj.jqb.ui.screens
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -39,8 +40,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -70,8 +72,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,9 +90,10 @@ import me.pj.jqb.ui.components.ActionPillSelector
 import me.pj.jqb.ui.components.AppIcon
 import me.pj.jqb.ui.components.tickHaptic
 import me.pj.jqb.ui.isEnglishLocale
+import me.pj.jqb.ui.theme.bouncyCombinedClickable
 import me.pj.jqb.ui.tr
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppRulesScreen(viewModel: MainViewModel) {
     val view = LocalView.current
@@ -96,6 +103,7 @@ fun AppRulesScreen(viewModel: MainViewModel) {
     val isScanningSmart by viewModel.isScanningSmart.collectAsState()
     val hapticEnabled by viewModel.hapticEnabledState.collectAsState()
     val config by viewModel.configState.collectAsState()
+    val bouncyEnabled = config.settings.bouncyMotionEnabled
     val globalDefaultAction = remember(config.settings.defaultAction) {
         ActionType.fromKey(config.settings.defaultAction)
     }
@@ -444,7 +452,7 @@ fun AppRulesScreen(viewModel: MainViewModel) {
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    ContainedLoadingIndicator()
                 }
             } else if (filteredApps.isEmpty()) {
                 Box(
@@ -480,6 +488,7 @@ fun AppRulesScreen(viewModel: MainViewModel) {
                         AppRuleCard(
                             appItem = appItem,
                             hapticEnabled = hapticEnabled,
+                            bouncyEnabled = bouncyEnabled,
                             onActionSelected = { newAction ->
                                 viewModel.setAppAction(appItem.packageName, newAction)
                             },
@@ -494,7 +503,7 @@ fun AppRulesScreen(viewModel: MainViewModel) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SmartClassifierBottomSheet(
     items: List<SmartDetectionUiItem>,
@@ -560,8 +569,8 @@ fun SmartClassifierBottomSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(12.dp))
+                        ContainedLoadingIndicator()
+                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = tr("正在扫描…", "Scanning…"),
                             style = MaterialTheme.typography.bodyMedium,
@@ -684,20 +693,42 @@ fun SmartClassifierBottomSheet(
     }
 }
 
-private val AppRuleCardShape = RoundedCornerShape(16.dp)
-private val ActionBadgeShape = RoundedCornerShape(6.dp)
+private val AppRuleCardShape = RoundedCornerShape(20.dp)
+private val ActionBadgeShape = RoundedCornerShape(8.dp)
 
 @Composable
 fun AppRuleCard(
     appItem: AppItem,
     hapticEnabled: Boolean = true,
+    bouncyEnabled: Boolean = true,
     onActionSelected: (ActionType) -> Unit,
     onResetToDefault: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
+    val isEn = isEnglishLocale()
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(AppRuleCardShape)
+            .bouncyCombinedClickable(
+                hapticEnabled = hapticEnabled,
+                bouncyEnabled = bouncyEnabled,
+                targetScale = 0.975f,
+                onLongClick = {
+                    clipboard.setText(AnnotatedString(appItem.packageName))
+                    Toast.makeText(
+                        context,
+                        if (isEn) "Copied ${appItem.packageName}" else "已复制包名：${appItem.packageName}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onClick = {}
+            ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),

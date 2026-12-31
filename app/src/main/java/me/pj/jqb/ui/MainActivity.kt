@@ -1,12 +1,12 @@
 package me.pj.jqb.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -23,11 +23,12 @@ import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,10 +41,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import me.pj.jqb.data.receiver.AuditLogReceiver
 import me.pj.jqb.ui.components.tickHaptic
 import me.pj.jqb.ui.screens.AppRulesScreen
 import me.pj.jqb.ui.screens.ConfigScreen
@@ -76,34 +80,67 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleNotificationIntent(intent)
         setContent {
             MainScreen(viewModel = viewModel)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
         viewModel.pullPendingAudits()
     }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val recordId = intent.getLongExtra(AuditLogReceiver.EXTRA_OPEN_RECORD_ID, -1L)
+        val pkg = intent.getStringExtra(AuditLogReceiver.EXTRA_OPEN_PACKAGE).orEmpty()
+        if (recordId > 0L || pkg.isNotBlank()) {
+            viewModel.openInterceptFromNotification(recordId, pkg)
+            intent.removeExtra(AuditLogReceiver.EXTRA_OPEN_RECORD_ID)
+            intent.removeExtra(AuditLogReceiver.EXTRA_OPEN_PACKAGE)
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MainScreen(viewModel: MainViewModel) {
     val items = NavDestination.items
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { items.size })
     val config by viewModel.configState.collectAsState()
+    val pendingDeepLink by viewModel.pendingDeepLink.collectAsState()
     val settings = config.settings
     val hapticEnabled = settings.auditLog.hapticEnabled
     val isEn = resolveIsEnglish(settings.language)
     val transitionStyle = settings.pageTransitionStyle
 
+    LaunchedEffect(pendingDeepLink) {
+        if (pendingDeepLink != null && pagerState.currentPage != 0) {
+            pagerState.scrollToPage(0)
+        }
+    }
+
     ClipBoxTheme(
         themeMode = settings.themeMode,
         amoledBlack = settings.amoledBlack,
         dynamicColor = settings.dynamicColor,
-        colorSeed = settings.colorSeed
+        colorSeed = settings.colorSeed,
+        uiShapeStyle = settings.uiShapeStyle
     ) {
         CompositionLocalProvider(LocalIsEnglish provides isEn) {
+            val spatialSpec = if (transitionStyle == "smooth") {
+                MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+            } else {
+                MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+            }
+
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 bottomBar = {
@@ -122,7 +159,6 @@ fun MainScreen(viewModel: MainViewModel) {
                         .padding(innerPadding),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    val flingStiffness = if (transitionStyle == "smooth") 360f else 620f
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
@@ -132,10 +168,7 @@ fun MainScreen(viewModel: MainViewModel) {
                         flingBehavior = PagerDefaults.flingBehavior(
                             state = pagerState,
                             pagerSnapDistance = PagerSnapDistance.atMost(1),
-                            snapAnimationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = flingStiffness
-                            )
+                            snapAnimationSpec = spatialSpec
                         )
                     ) { page ->
                         when (page) {
@@ -151,6 +184,7 @@ fun MainScreen(viewModel: MainViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MainBottomBar(
     pagerState: PagerState,
@@ -165,6 +199,12 @@ private fun MainBottomBar(
         derivedStateOf { pagerState.targetPage }
     }
     val hapticState = remember { intArrayOf(0, 0) } // [lastHapticPage, isProgrammaticJump (0/1)]
+    val fastSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val pageScrollSpec = if (transitionStyle == "smooth") {
+        MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    } else {
+        MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    }
 
     LaunchedEffect(pagerState, hapticEnabled) {
         snapshotFlow { pagerState.targetPage }
@@ -177,13 +217,19 @@ private fun MainBottomBar(
             }
     }
 
-    NavigationBar(
+    ShortNavigationBar(
         containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         items.forEachIndexed { index, destination ->
             val isSelected = activeTab == index
             val tabTitle = destination.title(isEn)
-            NavigationBarItem(
+            val iconScale by animateFloatAsState(
+                targetValue = if (isSelected) 1.12f else 1.0f,
+                animationSpec = fastSpatialSpec,
+                label = "NavIconScale"
+            )
+
+            ShortNavigationBarItem(
                 selected = isSelected,
                 onClick = {
                     if (activeTab != index) {
@@ -195,13 +241,9 @@ private fun MainBottomBar(
                                 if (transitionStyle == "none") {
                                     pagerState.scrollToPage(index)
                                 } else {
-                                    val stiffness = if (transitionStyle == "smooth") 360f else 620f
                                     pagerState.animateScrollToPage(
                                         page = index,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = stiffness
-                                        )
+                                        animationSpec = pageScrollSpec
                                     )
                                 }
                             } finally {
@@ -213,13 +255,18 @@ private fun MainBottomBar(
                 icon = {
                     Icon(
                         imageVector = if (isSelected) destination.selectedIcon else destination.unselectedIcon,
-                        contentDescription = tabTitle
+                        contentDescription = tabTitle,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
                     )
                 },
                 label = {
                     Text(
                         text = tabTitle,
-                        style = MaterialTheme.typography.labelSmall
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
                 }
             )

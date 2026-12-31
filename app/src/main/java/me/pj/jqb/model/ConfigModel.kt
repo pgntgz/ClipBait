@@ -35,6 +35,8 @@ data class SettingsConfig(
     val lastUpdateCheckTime: Long = 0L,
     @SerialName("bypass_cross_device_sync")
     val bypassCrossDeviceSync: Boolean = true,
+    @SerialName("bypass_password_managers")
+    val bypassPasswordManagers: Boolean = true,
     @SerialName("protection_paused")
     val protectionPaused: Boolean = false,
     @SerialName("theme_mode")
@@ -44,7 +46,19 @@ data class SettingsConfig(
     @SerialName("dynamic_color")
     val dynamicColor: Boolean = true,
     @SerialName("color_seed")
-    val colorSeed: String = "teal", // teal | blue | violet | amber | rose
+    val colorSeed: String = "teal", // teal | blue | violet | amber | rose | forest | indigo | slate
+    @SerialName("ui_shape_style")
+    val uiShapeStyle: String = "expressive", // expressive | balanced | crisp
+    @SerialName("settings_icon_style")
+    val settingsIconStyle: String = "colorful_unified", // unified_tonal | colorful_unified | minimal_plain | outlined_frame | expressive_varied
+    @SerialName("settings_icon_shape")
+    val settingsIconShape: String = "clover_4", // M3EShapePreset keys
+    @SerialName("bouncy_motion_enabled")
+    val bouncyMotionEnabled: Boolean = true,
+    @SerialName("card_style")
+    val cardStyle: String = "tonal", // tonal | outlined | elevated
+    @SerialName("list_density")
+    val listDensity: String = "comfortable", // compact | comfortable | spacious
     @SerialName("swipe_navigation_enabled")
     val swipeNavigationEnabled: Boolean = true,
     @SerialName("page_transition_style")
@@ -70,7 +84,9 @@ data class SmartDetectConfig(
     val fallbackAction: String = "block",
     // How long the same spoofed text is cached per package so burst reads don't expose random spoofing.
     @SerialName("decoy_cache_ms")
-    val decoyCacheMs: Long = 1500L
+    val decoyCacheMs: Long = 1500L,
+    @SerialName("dedupe_window_ms")
+    val dedupeWindowMs: Long = 600L
 )
 
 @Immutable
@@ -100,6 +116,18 @@ data class AuditLogConfig(
     // "month" | "year"
     @SerialName("poster_period_style")
     val posterPeriodStyle: String = "month",
+    @SerialName("poster_layout")
+    val posterLayout: String = "classic", // classic | split_dual | vendor_grid | minimal_card
+    @SerialName("poster_theme")
+    val posterTheme: String = "emerald", // emerald | editorial_light | crimson_gold | obsidian
+    @SerialName("poster_top_count")
+    val posterTopCount: Int = 6,
+    @SerialName("alert_cooldown_ms")
+    val alertCooldownMs: Long = 2500L,
+    @SerialName("default_board_tab")
+    val defaultBoardTab: Int = 0, // 0 = apps, 1 = vendors, 2 = obsessed
+    @SerialName("max_display_records")
+    val maxDisplayRecords: Int = 200,
     @SerialName("last_poster_generated_at")
     val lastPosterGeneratedAt: Long = 0L
 ) {

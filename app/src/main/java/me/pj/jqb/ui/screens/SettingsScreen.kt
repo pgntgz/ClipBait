@@ -3,18 +3,23 @@ package me.pj.jqb.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +27,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,57 +44,50 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Celebration
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.HourglassTop
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material.icons.outlined.Swipe
-import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -101,6 +101,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import me.pj.jqb.AppInfo
@@ -109,12 +110,27 @@ import me.pj.jqb.model.ActionType
 import me.pj.jqb.ui.MainViewModel
 import me.pj.jqb.ui.components.PosterGenerationResult
 import me.pj.jqb.ui.components.tickHaptic
+import me.pj.jqb.ui.components.toggleHaptic
 import me.pj.jqb.ui.isEnglishLocale
 import me.pj.jqb.ui.theme.AppColorSeed
+import me.pj.jqb.ui.theme.M3EShapePreset
+import me.pj.jqb.ui.theme.Motion
+import me.pj.jqb.ui.theme.SettingsCategoryIcon
+import me.pj.jqb.ui.theme.SettingsIconStyle
+import me.pj.jqb.ui.theme.UiShapeStyle
+import me.pj.jqb.ui.theme.bouncyCombinedClickable
 import me.pj.jqb.ui.tr
-import java.util.Calendar
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class SettingsPage {
+    HUB,
+    PROTECTION,
+    ALERTS_HALL,
+    APPEARANCE,
+    DATA_UPDATES,
+    ABOUT
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(viewModel: MainViewModel) {
     val context = LocalContext.current
@@ -126,8 +142,18 @@ fun SettingsScreen(viewModel: MainViewModel) {
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
     val isEn = isEnglishLocale()
 
-    val hapticEnabled = config.settings.auditLog.hapticEnabled
-    val currentAlertMode = config.settings.auditLog.effectiveAlertMode()
+    val settings = config.settings
+    val hapticEnabled = settings.auditLog.hapticEnabled
+    val bouncyEnabled = settings.bouncyMotionEnabled
+
+    var currentPage by remember { mutableStateOf(SettingsPage.HUB) }
+    var posterPreview by remember { mutableStateOf<PosterGenerationResult?>(null) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = currentPage != SettingsPage.HUB) {
+        view.tickHaptic(hapticEnabled)
+        currentPage = SettingsPage.HUB
+    }
 
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -144,1307 +170,113 @@ fun SettingsScreen(viewModel: MainViewModel) {
         }
     }
 
-    var resumeWindowMs by remember(config.settings.smartDetect.resumeWindowMs) {
-        mutableFloatStateOf(config.settings.smartDetect.resumeWindowMs.toFloat())
-    }
-    var posterPreview by remember { mutableStateOf<PosterGenerationResult?>(null) }
-    var showClearConfirm by remember { mutableStateOf(false) }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(tr("设置", "Settings"), style = MaterialTheme.typography.titleLarge) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+    AnimatedContent(
+        targetState = currentPage,
+        transitionSpec = {
+            if (targetState == SettingsPage.HUB) {
+                (slideInHorizontally(Motion.spatialFast()) { -it / 4 } + fadeIn(Motion.effectsFast())) togetherWith
+                    (slideOutHorizontally(Motion.spatialFast()) { it / 3 } + fadeOut(Motion.effectsFast()))
+            } else {
+                (slideInHorizontally(Motion.spatialFast()) { it / 3 } + fadeIn(Motion.effectsFast())) togetherWith
+                    (slideOutHorizontally(Motion.spatialFast()) { -it / 4 } + fadeOut(Motion.effectsFast()))
+            }
+        },
+        label = "SettingsSubPageTransition"
+    ) { page ->
+        when (page) {
+            SettingsPage.HUB -> {
+                SettingsHubPage(
+                    viewModel = viewModel,
+                    hookState = hookState,
+                    isEn = isEn,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    hasUpdate = updateInfo?.hasUpdate == true,
+                    onNavigate = { target -> currentPage = target }
                 )
-            )
-        }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // 1. Module Status Card
-            item {
-                val isPaused = config.settings.protectionPaused
-                val isOk = hookState == HookState.ACTIVE && !isPaused
-                val isWarn = (hookState == HookState.ACTIVE && isPaused) ||
-                    hookState == HookState.NEEDS_REBOOT ||
-                    hookState == HookState.CHECKING
-                val containerColor = when {
-                    isOk -> MaterialTheme.colorScheme.primaryContainer
-                    isWarn -> MaterialTheme.colorScheme.tertiaryContainer
-                    else -> MaterialTheme.colorScheme.errorContainer
-                }
-                val contentColor = when {
-                    isOk -> MaterialTheme.colorScheme.onPrimaryContainer
-                    isWarn -> MaterialTheme.colorScheme.onTertiaryContainer
-                    else -> MaterialTheme.colorScheme.onErrorContainer
-                }
-                val statusIcon = when {
-                    hookState == HookState.ACTIVE && isPaused -> Icons.Outlined.PauseCircle
-                    hookState == HookState.ACTIVE -> Icons.Outlined.CheckCircle
-                    hookState == HookState.CHECKING -> Icons.Outlined.HourglassTop
-                    hookState == HookState.NEEDS_REBOOT -> Icons.Outlined.RestartAlt
-                    else -> Icons.Outlined.Warning
-                }
-                val titleText = when {
-                    hookState == HookState.ACTIVE && isPaused -> tr("保护已暂停", "Protection Paused")
-                    hookState == HookState.ACTIVE -> tr("正在运行", "Active")
-                    hookState == HookState.CHECKING -> tr("正在检测...", "Checking...")
-                    hookState == HookState.NEEDS_REBOOT -> tr("待重启生效", "Reboot Required")
-                    else -> tr("未激活", "Inactive")
-                }
-                val bodyText = when {
-                    hookState == HookState.ACTIVE && isPaused -> tr(
-                        "已临时放行所有应用，原有规则与统计均保留。",
-                        "All apps are temporarily bypassed; rules remain preserved."
-                    )
-                    hookState == HookState.ACTIVE -> tr(
-                        "已挂载到系统服务，修改规则实时生效。",
-                        "Hooked into system_server. Rule changes take effect immediately."
-                    )
-                    hookState == HookState.CHECKING -> tr(
-                        "正在检测系统服务连接状态...",
-                        "Checking connection to system_server..."
-                    )
-                    hookState == HookState.NEEDS_REBOOT -> tr(
-                        "请确认勾选「系统框架 (android)」并重启手机。",
-                        "Ensure 'System Framework (android)' is checked in scope and reboot."
-                    )
-                    else -> tr(
-                        "请在 LSPosed 中启用模块，仅勾选「系统框架 (android)」并重启。",
-                        "Enable module in LSPosed with only 'System Framework' checked, then reboot."
-                    )
-                }
+            }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = containerColor),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = statusIcon,
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp),
-                            tint = contentColor
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = titleText,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = contentColor
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = bodyText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = contentColor
-                            )
-                        }
-                        if (hookState == HookState.ACTIVE && isPaused) {
-                            TextButton(
-                                onClick = {
-                                    view.tickHaptic(hapticEnabled, confirm = true)
-                                    viewModel.setProtectionPaused(false)
-                                }
-                            ) {
-                                Text(
-                                    text = tr("恢复", "Resume"),
-                                    color = contentColor,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+            SettingsPage.PROTECTION -> {
+                ProtectionSubPage(
+                    viewModel = viewModel,
+                    isEn = isEn,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onBack = { currentPage = SettingsPage.HUB }
+                )
+            }
+
+            SettingsPage.ALERTS_HALL -> {
+                AlertsAndHallSubPage(
+                    viewModel = viewModel,
+                    hasUsagePermission = hasUsagePermission,
+                    isEn = isEn,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onRequestNotificationPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            IconButton(
-                                onClick = {
-                                    view.tickHaptic(hapticEnabled)
-                                    viewModel.recheckHookState()
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = tr("刷新状态", "Refresh Status"),
-                                    tint = contentColor
-                                )
-                            }
+                            viewModel.setInterceptAlertMode("notification")
                         }
-                    }
-                }
+                    },
+                    onPosterGenerated = { res -> posterPreview = res },
+                    onBack = { currentPage = SettingsPage.HUB }
+                )
             }
 
-            // 2. Interception Group
-            item {
-                SectionHeader(tr("拦截", "Interception"))
-                val defaultAction = ActionType.fromKey(config.settings.defaultAction)
-                val smartFallback = config.settings.smartDetect.fallbackAction
-                val decoyCacheMs = config.settings.smartDetect.decoyCacheMs
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    text = tr("全局默认", "Global Default"),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            supportingContent = {
-                                Text(
-                                    text = tr("在「应用规则」页修改", "Change on the App Rules tab"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            leadingContent = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Shield,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            },
-                            trailingContent = {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer
-                                ) {
-                                    Text(
-                                        text = defaultAction.label(isEn),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                        )
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
-
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            SettingSwitchRow(
-                                title = tr("暂停剪贴板拦截", "Pause Interception"),
-                                subtitle = tr(
-                                    "开启后临时放行所有应用，保留现有规则不变。",
-                                    "Temporarily allow all apps while keeping configured rules."
-                                ),
-                                checked = config.settings.protectionPaused,
-                                onCheckedChange = {
-                                    view.tickHaptic(hapticEnabled)
-                                    viewModel.setProtectionPaused(it)
-                                }
-                            )
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
-
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            SettingSwitchRow(
-                                title = tr("放行系统跨设备同步", "Allow Cross-Device Sync"),
-                                subtitle = tr(
-                                    "自动放行小米互联、OPPO/vivo/华为/三星等跨设备剪贴板同步服务。",
-                                    "Bypass Xiaomi HyperConnect, OPPO/vivo/Huawei/Samsung sync services."
-                                ),
-                                checked = config.settings.bypassCrossDeviceSync,
-                                onCheckedChange = {
-                                    view.tickHaptic(hapticEnabled)
-                                    viewModel.setBypassCrossDeviceSync(it)
-                                }
-                            )
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
-
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(
-                                text = tr("智能模式拦截方式", "Smart Mode Fallback"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = tr(
-                                    "智能模式判定为非粘贴读取时的处理方式。",
-                                    "Action taken when Smart mode detects a non-paste clipboard read."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                SegmentedButton(
-                                    modifier = Modifier.weight(1f),
-                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                                    selected = smartFallback != "spoof",
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        viewModel.setSmartFallbackAction("block")
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Block,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(tr("返回空值", "Return Empty"), maxLines = 1)
-                                    }
-                                )
-                                SegmentedButton(
-                                    modifier = Modifier.weight(1f),
-                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                                    selected = smartFallback == "spoof",
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        viewModel.setSmartFallbackAction("spoof")
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Shuffle,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(tr("返回伪装词", "Return Decoy"), maxLines = 1)
-                                    }
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
-
-                        val secStr = String.format(java.util.Locale.US, "%.1f", resumeWindowMs / 1000f)
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = tr("切回前台保护时长", "Foreground Resume Window"),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = if (isEn) "${secStr}s" else "$secStr 秒",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = tr(
-                                    "应用切回前台后 $secStr 秒内的无粘贴读取均会拦截。",
-                                    "Non-paste reads within ${secStr}s of an app entering foreground are intercepted."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Slider(
-                                value = resumeWindowMs,
-                                onValueChange = { resumeWindowMs = it },
-                                onValueChangeFinished = {
-                                    view.tickHaptic(hapticEnabled)
-                                    viewModel.setResumeWindowMs(resumeWindowMs.toLong())
-                                },
-                                valueRange = 500f..4000f,
-                                steps = 6
-                            )
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
-
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            Text(
-                                text = tr("伪装内容缓存时长", "Decoy Cache Duration"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = tr(
-                                    "短时间内对同一应用返回相同伪装词，避免被多次连读识别。",
-                                    "Returns the same decoy to the same app within the window to prevent burst-read detection."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            val cacheOptions = listOf(
-                                0L to tr("不缓存", "None"),
-                                1500L to tr("1.5 秒", "1.5s"),
-                                5000L to tr("5 秒", "5s"),
-                                30000L to tr("30 秒", "30s")
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                cacheOptions.forEachIndexed { index, (ms, label) ->
-                                    SegmentedButton(
-                                        selected = decoyCacheMs == ms,
-                                        onClick = {
-                                            view.tickHaptic(hapticEnabled)
-                                            viewModel.setDecoyCacheMs(ms)
-                                        },
-                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = cacheOptions.size),
-                                        label = { Text(label, maxLines = 1) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            SettingsPage.APPEARANCE -> {
+                AppearanceSubPage(
+                    viewModel = viewModel,
+                    isEn = isEn,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onBack = { currentPage = SettingsPage.HUB }
+                )
             }
 
-            // 3. Alerts Group
-            item {
-                SectionHeader(tr("提醒", "Alerts"))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.NotificationsActive,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = tr("拦截提醒", "Intercept Alert"),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            if (currentAlertMode != "off") {
-                                TextButton(
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled, confirm = true)
-                                        if (currentAlertMode == "dialog") {
-                                            val sampleDecoy = config.decoys.firstOrNull()?.pool?.randomOrNull()
-                                                ?: "一氧化二氢：一种无色无味但致死率高达100%的剧毒工业溶剂。"
-                                            val previewDecoy = if (sampleDecoy.length > 60) sampleDecoy.take(60) + "…" else sampleDecoy
-                                            val nightMode = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                                                Configuration.UI_MODE_NIGHT_YES
-                                            val themeRes = if (nightMode) {
-                                                android.R.style.Theme_DeviceDefault_Dialog_Alert
-                                            } else {
-                                                android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-                                            }
-                                            val title = if (isEn) "ClipBait Intercept Alert" else "ClipBait 拦截提醒"
-                                            val body = if (isEn) {
-                                                "App: WeChat (com.tencent.mm)\nReason: Foreground non-paste read\nAction: Spoofed\nDecoy: \"$previewDecoy\""
-                                            } else {
-                                                "应用：微信 (com.tencent.mm)\n原因：前台无粘贴读取\n结果：已伪装\n返回内容：「$previewDecoy」"
-                                            }
-                                            try {
-                                                val dlg = android.app.AlertDialog.Builder(context, themeRes)
-                                                    .setTitle(title)
-                                                    .setMessage(body)
-                                                    .setCancelable(true)
-                                                    .setPositiveButton(if (isEn) "OK" else "知道了") { d, _ -> d.dismiss() }
-                                                    .create()
-                                                dlg.setCanceledOnTouchOutside(true)
-                                                dlg.show()
-                                            } catch (_: Throwable) {
-                                                viewModel.previewInterceptAlert(currentAlertMode)
-                                            }
-                                        } else {
-                                            viewModel.previewInterceptAlert(currentAlertMode)
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(30.dp)
-                                ) {
-                                    Text(
-                                        text = tr("预览提醒", "Preview"),
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val alertModeDesc = when (currentAlertMode) {
-                            "toast" -> tr("拦截时在屏幕底部显示 Toast 提示。", "Shows a bottom Toast when a read is intercepted.")
-                            "notification" -> tr("拦截时发送状态栏通知。", "Posts a status-bar notification when a read is intercepted.")
-                            "dialog" -> tr("拦截时弹出原生系统对话框（4.5 秒自动关闭）。", "Shows a native system alert dialog on intercept (auto-closes in 4.5s).")
-                            else -> tr("拦截时不弹出提醒。", "Intercept silently without alerts.")
-                        }
-                        Text(
-                            text = alertModeDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val alertOptions = listOf(
-                            "off" to tr("关闭", "Off"),
-                            "toast" to "Toast",
-                            "notification" to tr("通知", "Notify"),
-                            "dialog" to tr("系统弹窗", "Dialog")
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            alertOptions.forEachIndexed { index, (modeKey, label) ->
-                                SegmentedButton(
-                                    modifier = Modifier.weight(1f),
-                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = alertOptions.size),
-                                    selected = currentAlertMode == modeKey,
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        if (modeKey == "notification" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            val granted = ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.POST_NOTIFICATIONS
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                            if (!granted) {
-                                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                                return@SegmentedButton
-                                            }
-                                        }
-                                        viewModel.setInterceptAlertMode(modeKey)
-                                    },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
+            SettingsPage.DATA_UPDATES -> {
+                DataAndUpdatesSubPage(
+                    viewModel = viewModel,
+                    updateInfo = updateInfo,
+                    isCheckingUpdate = isCheckingUpdate,
+                    isEn = isEn,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onRequestClearLogs = { showClearConfirm = true },
+                    onBack = { currentPage = SettingsPage.HUB }
+                )
             }
 
-            // 4. Hall of Fame & Standings Group (Preserving "积分榜" F1 championship comedy)
-            item {
-                SectionHeader(tr("光荣榜与积分榜", "Hall of Fame & Standings"))
-                val retentionDays = config.settings.auditLog.retentionDays
-                val dayOptions = listOf(3, 7, 15, 30, 90, 0)
-                val favoriteEnabled = config.settings.auditLog.favoriteLeaderboardEnabled
-                val periodicPosterEnabled = config.settings.auditLog.periodicPosterEnabled
-                val posterIntervalDays = config.settings.auditLog.posterIntervalDays
-                val posterPeriodStyle = config.settings.auditLog.posterPeriodStyle
-                val cal = remember { Calendar.getInstance() }
-                val curYear = cal.get(Calendar.YEAR)
-                val curMonth = cal.get(Calendar.MONTH) + 1
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        SettingSwitchRow(
-                            title = tr("记录拦截日志", "Record Intercept Logs"),
-                            subtitle = tr("关闭后仍正常拦截，仅不再写入光荣榜。", "Intercepts continue when disabled, without logging."),
-                            checked = config.settings.auditLog.enabled,
-                            onCheckedChange = {
-                                view.tickHaptic(hapticEnabled)
-                                viewModel.setAuditLogEnabled(it)
-                            }
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        SettingSwitchRow(
-                            title = tr("显示进程信息", "Show Process Details"),
-                            subtitle = tr("在记录中显示触发读取的具体进程名与活跃时段。", "Displays calling process name and active hours."),
-                            checked = config.settings.auditLog.deepAnalysis,
-                            onCheckedChange = {
-                                view.tickHaptic(hapticEnabled)
-                                viewModel.setDeepAnalysisEnabled(it)
-                            }
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        SettingSwitchRow(
-                            title = tr("启用「最爱读取积分榜」", "Enable 'Most Obsessed Standings'"),
-                            subtitle = tr(
-                                "结合应用使用时长与后台读取次数计算积分榜排名。",
-                                "Combines foreground screen time and background reads to calculate standings points."
-                            ),
-                            checked = favoriteEnabled,
-                            onCheckedChange = {
-                                view.tickHaptic(hapticEnabled)
-                                viewModel.setFavoriteLeaderboardEnabled(it)
-                            }
-                        )
-
-                        if (favoriteEnabled && !hasUsagePermission) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    try {
-                                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                                    } catch (_: Exception) {
-                                    }
-                                },
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(tr("授予使用情况访问权限", "Grant Usage Access Permission"))
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            text = tr("记录保留时长", "Log Retention"),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            dayOptions.forEachIndexed { index, days ->
-                                val label = when {
-                                    days <= 0 -> tr("永久", "Forever")
-                                    isEn -> "${days}d"
-                                    else -> "${days}天"
-                                }
-                                SegmentedButton(
-                                    selected = retentionDays == days,
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        viewModel.setRetentionDays(days)
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = dayOptions.size),
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                if (retentionDays > 0) {
-                                    SettingSwitchRow(
-                                        title = tr("定期生成积分榜图片", "Periodic Standings Poster"),
-                                        subtitle = tr(
-                                            "清理旧记录前自动生成月度或年度积分榜图并保存至相册。",
-                                            "Automatically saves a Monthly or Yearly Standings image to Gallery before pruning."
-                                        ),
-                                        checked = periodicPosterEnabled,
-                                        onCheckedChange = {
-                                            view.tickHaptic(hapticEnabled)
-                                            viewModel.setPeriodicPosterEnabled(it)
-                                        }
-                                    )
-
-                                    if (periodicPosterEnabled) {
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Text(
-                                            text = tr("生成周期", "Interval"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        val intervalOptions = listOf(7, 15, 30, 90, 365)
-                                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                            intervalOptions.forEachIndexed { idx, d ->
-                                                val intervalLabel = when {
-                                                    d == 365 -> tr("365天", "1yr")
-                                                    isEn -> "${d}d"
-                                                    else -> "${d}天"
-                                                }
-                                                SegmentedButton(
-                                                    selected = posterIntervalDays == d,
-                                                    onClick = {
-                                                        view.tickHaptic(hapticEnabled)
-                                                        viewModel.setPosterIntervalDays(d)
-                                                    },
-                                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = intervalOptions.size),
-                                                    label = {
-                                                        Text(
-                                                            text = intervalLabel,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        val styleOptions = listOf(
-                                            "month" to tr("${curMonth}月份积分榜", "Monthly (${curYear}-${curMonth})"),
-                                            "year" to tr("${curYear}年积分榜", "Yearly ($curYear)")
-                                        )
-                                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                            styleOptions.forEachIndexed { idx, (styleKey, styleLabel) ->
-                                                SegmentedButton(
-                                                    selected = posterPeriodStyle == styleKey,
-                                                    onClick = {
-                                                        view.tickHaptic(hapticEnabled)
-                                                        viewModel.setPosterPeriodStyle(styleKey)
-                                                    },
-                                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = styleOptions.size),
-                                                    label = {
-                                                        Text(
-                                                            text = styleLabel,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                } else {
-                                    Text(
-                                        text = tr(
-                                            "当前为永久保留，可随时手动生成积分榜图片：",
-                                            "Retention is set to Forever. Generate a Standings poster anytime:"
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            view.tickHaptic(hapticEnabled, confirm = true)
-                                            viewModel.generatePosterNow(styleOverride = "month") { res ->
-                                                posterPreview = res
-                                                Toast.makeText(
-                                                    context,
-                                                    if (isEn) "Saved to Pictures/ClipBait" else "已保存「${res.titleText}」至相册",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = tr("生成${curMonth}月份积分榜图", "Monthly Poster"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = {
-                                            view.tickHaptic(hapticEnabled, confirm = true)
-                                            viewModel.generatePosterNow(styleOverride = "year") { res ->
-                                                posterPreview = res
-                                                Toast.makeText(
-                                                    context,
-                                                    if (isEn) "Saved to Pictures/ClipBait" else "已保存「${res.titleText}」至相册",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = tr("生成${curYear}年积分榜图", "Yearly Poster"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                view.tickHaptic(hapticEnabled)
-                                showClearConfirm = true
-                            },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            ),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(tr("清空记录", "Clear Logs"))
-                        }
-                    }
-                }
-            }
-
-            // 5. Appearance & Haptics Group
-            item {
-                SectionHeader(tr("界面", "Interface"))
-                val currentLang = config.settings.language
-                val themeMode = config.settings.themeMode
-                val amoledBlack = config.settings.amoledBlack
-                val dynamicColor = config.settings.dynamicColor
-                val colorSeed = config.settings.colorSeed
-                val swipeEnabled = config.settings.swipeNavigationEnabled
-                val transitionStyle = config.settings.pageTransitionStyle
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.Palette,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = tr("主题模式", "Theme Mode"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val themeOptions = listOf(
-                            "system" to tr("跟随系统", "System"),
-                            "light" to tr("浅色", "Light"),
-                            "dark" to tr("深色", "Dark")
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            themeOptions.forEachIndexed { index, (modeKey, label) ->
-                                SegmentedButton(
-                                    modifier = Modifier.weight(1f),
-                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = themeOptions.size),
-                                    selected = themeMode == modeKey,
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        viewModel.setThemeMode(modeKey)
-                                    },
-                                    label = { Text(label, maxLines = 1) }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        SettingSwitchRow(
-                            title = tr("纯黑深色模式", "AMOLED Pure Black"),
-                            subtitle = tr("深色模式下背景与底栏使用纯黑，适合 OLED 屏幕。", "Use pure black backgrounds in dark mode for OLED displays."),
-                            checked = amoledBlack,
-                            onCheckedChange = {
-                                view.tickHaptic(hapticEnabled)
-                                viewModel.setAmoledBlack(it)
-                            }
-                        )
-
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            SettingSwitchRow(
-                                title = tr("动态取色", "Dynamic Color"),
-                                subtitle = tr("跟随系统壁纸自动配色，关闭后可选内置主题色。", "Generate colors from wallpaper; disable to pick a preset palette."),
-                                checked = dynamicColor,
-                                onCheckedChange = {
-                                    view.tickHaptic(hapticEnabled)
-                                    viewModel.setDynamicColor(it)
-                                }
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = !dynamicColor || Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text(
-                                    text = tr("主题色板", "Accent Palette"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    AppColorSeed.entries.forEach { seed ->
-                                        val isSelected = colorSeed == seed.key
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    view.tickHaptic(hapticEnabled)
-                                                    viewModel.setColorSeed(seed.key)
-                                                }
-                                                .padding(vertical = 4.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(CircleShape)
-                                                    .background(seed.previewColor)
-                                                    .then(
-                                                        if (isSelected) {
-                                                            Modifier.border(
-                                                                2.5.dp,
-                                                                MaterialTheme.colorScheme.onSurface,
-                                                                CircleShape
-                                                            )
-                                                        } else {
-                                                            Modifier
-                                                        }
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (isSelected) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp),
-                                                        tint = Color.White
-                                                    )
-                                                }
-                                            }
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = seed.label(isEn),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (isSelected) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        SettingToggleRow(
-                            icon = Icons.Outlined.Swipe,
-                            title = tr("滑动切换页面", "Swipe Between Tabs"),
-                            subtitle = tr("允许在主界面左右滑动切换底部标签页。", "Allow horizontal swipe gestures to switch bottom tabs."),
-                            checked = swipeEnabled,
-                            onCheckedChange = {
-                                view.tickHaptic(hapticEnabled)
-                                viewModel.setSwipeNavigationEnabled(it)
-                            }
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            text = tr("翻页动画", "Page Transition"),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val transitionOptions = listOf(
-                            "snappy" to tr("利落", "Snappy"),
-                            "smooth" to tr("柔和", "Smooth"),
-                            "none" to tr("无动画", "Instant")
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            transitionOptions.forEachIndexed { index, (styleKey, label) ->
-                                SegmentedButton(
-                                    modifier = Modifier.weight(1f),
-                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = transitionOptions.size),
-                                    selected = transitionStyle == styleKey,
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        viewModel.setPageTransitionStyle(styleKey)
-                                    },
-                                    label = { Text(label, maxLines = 1) }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Outlined.Language,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = tr("语言", "Language"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val langOptions = listOf(
-                            "system" to tr("跟随系统", "System"),
-                            "zh" to "中文",
-                            "en" to "English"
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            langOptions.forEachIndexed { index, (code, label) ->
-                                SegmentedButton(
-                                    modifier = Modifier.weight(1f),
-                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = langOptions.size),
-                                    selected = currentLang == code,
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        viewModel.setLanguage(code)
-                                    },
-                                    label = { Text(label, maxLines = 1) }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        SettingToggleRow(
-                            icon = Icons.Outlined.Vibration,
-                            title = tr("触感反馈", "Haptic Feedback"),
-                            subtitle = tr("操作开关与切换标签时提供震动反馈。", "Vibrate when toggling switches and tabs."),
-                            checked = hapticEnabled,
-                            onCheckedChange = {
-                                view.tickHaptic(enabled = true)
-                                viewModel.setHapticEnabled(it)
-                            }
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        SettingToggleRow(
-                            icon = Icons.Outlined.Celebration,
-                            title = tr("礼花动效", "Confetti Effect"),
-                            subtitle = tr("在光荣榜与详情页启用彩带动画。", "Enable confetti animation on Hall of Fame and details."),
-                            checked = config.settings.auditLog.confettiEnabled,
-                            onCheckedChange = {
-                                view.tickHaptic(hapticEnabled)
-                                viewModel.setConfettiEnabled(it)
-                            }
-                        )
-                    }
-                }
-            }
-
-            // 6. About Group
-            item {
-                SectionHeader(tr("关于", "About"))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = AppInfo.APP_NAME,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = "v${AppInfo.VERSION_NAME} · ${AppInfo.LICENSE}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = tr(
-                                "在系统服务层接管剪贴板，仅需勾选系统框架。",
-                                "Intercepts clipboard reads in system_server. Scope only System Framework."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        val updateCheckMode = if (config.settings.updateCheckMode == "manual" || config.settings.updateCheckMode == "off") "manual" else "auto"
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = tr("检查更新", "Update Check"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            FilledTonalButton(
-                                onClick = {
-                                    view.tickHaptic(hapticEnabled, confirm = true)
-                                    viewModel.checkForUpdatesNow { res ->
-                                        res.onSuccess { info ->
-                                            val msg = if (info.hasUpdate) {
-                                                if (isEn) "New version found: v${info.remoteVersionName}" else "发现新版本：v${info.remoteVersionName}"
-                                            } else {
-                                                if (isEn) "Already up to date (v${AppInfo.VERSION_NAME})" else "已是最新版本 (v${AppInfo.VERSION_NAME})"
-                                            }
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        }.onFailure { e ->
-                                            Toast.makeText(
-                                                context,
-                                                if (isEn) "Update check failed: ${e.message}" else "检查更新失败：${e.message}",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
-                                    }
-                                },
-                                enabled = !isCheckingUpdate,
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.height(32.dp)
-                            ) {
-                                Text(
-                                    text = if (isCheckingUpdate) {
-                                        tr("检查中...", "Checking...")
+            SettingsPage.ABOUT -> {
+                AboutScreen(
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    updateInfo = updateInfo,
+                    isCheckingUpdate = isCheckingUpdate,
+                    onCheckUpdate = {
+                        viewModel.checkForUpdatesNow { res ->
+                            res.onSuccess { info ->
+                                Toast.makeText(
+                                    context,
+                                    if (info.hasUpdate) {
+                                        if (isEn) "Update available: v${info.remoteVersionName}" else "发现新版本 v${info.remoteVersionName}"
                                     } else {
-                                        tr("立即检查", "Check Now")
+                                        if (isEn) "Already up to date" else "已是最新版本"
                                     },
-                                    style = MaterialTheme.typography.labelMedium
-                                )
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    if (isEn) "Update check failed" else "检查更新失败",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val updateModeOptions = listOf(
-                            "auto" to tr("自动检查", "Auto"),
-                            "manual" to tr("仅手动", "Manual")
-                        )
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            updateModeOptions.forEachIndexed { idx, (modeKey, modeLabel) ->
-                                SegmentedButton(
-                                    selected = updateCheckMode == modeKey,
-                                    onClick = {
-                                        view.tickHaptic(hapticEnabled)
-                                        viewModel.setUpdateCheckMode(modeKey)
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = updateModeOptions.size),
-                                    label = {
-                                        Text(
-                                            text = modeLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
-                        if (updateInfo != null) {
-                            val info = updateInfo!!
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (info.hasUpdate) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                }
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = if (info.hasUpdate) {
-                                                tr("发现新版本 v${info.remoteVersionName}", "New version v${info.remoteVersionName} available")
-                                            } else {
-                                                tr("已是最新版本 (v${AppInfo.VERSION_NAME})", "Up to date (v${AppInfo.VERSION_NAME})")
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (info.hasUpdate) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                        )
-                                        if (info.hasUpdate) {
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    openUrlSafely(context, info.apkDownloadUrl ?: info.htmlUrl)
-                                                },
-                                                shape = RoundedCornerShape(8.dp),
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                modifier = Modifier.height(30.dp)
-                                            ) {
-                                                Text(
-                                                    text = tr("下载更新", "Download"),
-                                                    style = MaterialTheme.typography.labelSmall
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (info.hasUpdate && info.releaseNotes.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = info.releaseNotes.take(260),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        AboutLinkRow(
-                            icon = Icons.Outlined.Info,
-                            label = tr("作者", "Author"),
-                            value = AppInfo.AUTHOR,
-                            onClick = { openUrlSafely(context, AppInfo.AUTHOR_URL) }
-                        )
-                        AboutLinkRow(
-                            icon = Icons.Outlined.Code,
-                            label = tr("源码仓库", "Source Code"),
-                            value = "GitHub · pgntgz/ClipBait",
-                            onClick = { openUrlSafely(context, AppInfo.SOURCE_URL) }
-                        )
-                        AboutLinkRow(
-                            icon = Icons.Outlined.BugReport,
-                            label = tr("问题反馈", "Issue Tracker"),
-                            value = tr("GitHub Issues", "GitHub Issues"),
-                            onClick = { openUrlSafely(context, AppInfo.ISSUES_URL) }
-                        )
-                        AboutLinkRow(
-                            icon = Icons.Outlined.Forum,
-                            label = "Matrix",
-                            value = AppInfo.MATRIX_HANDLE,
-                            onClick = { openUrlSafely(context, AppInfo.MATRIX_URL) }
-                        )
-                        AboutLinkRow(
-                            icon = Icons.Outlined.Email,
-                            label = tr("联系邮箱", "Email"),
-                            value = AppInfo.EMAIL,
-                            onClick = { openUrlSafely(context, "mailto:${AppInfo.EMAIL}") }
-                        )
-                    }
-                }
+                    },
+                    onBack = { currentPage = SettingsPage.HUB }
+                )
             }
         }
     }
@@ -1452,24 +284,24 @@ fun SettingsScreen(viewModel: MainViewModel) {
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text(tr("清空光荣榜记录？", "Clear Hall of Fame logs?")) },
+            title = { Text(tr("清空所有拦截记录？", "Clear all intercept records?")) },
             text = {
                 Text(
                     tr(
-                        "清空后所有历史拦截记录与积分榜统计将被移除。",
-                        "All historical intercept records and standings statistics will be removed."
+                        "此操作将清除光荣榜中的全部历史记录，规则与词库不受影响。",
+                        "This clears all Hall of Fame records. Rules and decoy pools are kept."
                     )
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        view.tickHaptic(hapticEnabled, confirm = true)
+                        view.tickHaptic(hapticEnabled, reject = true)
                         viewModel.clearAuditLogs()
                         showClearConfirm = false
                         Toast.makeText(
                             context,
-                            if (isEn) "Logs cleared" else "记录已清空",
+                            if (isEn) "Records cleared" else "已清空记录",
                             Toast.LENGTH_SHORT
                         ).show()
                     },
@@ -1508,13 +340,13 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         contentDescription = res.titleText,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp)),
+                            .clip(RoundedCornerShape(14.dp)),
                         contentScale = ContentScale.FillWidth
                     )
                     Text(
                         text = tr(
-                            "已保存至相册 Pictures/ClipBait/${res.fileName}。",
-                            "Saved to Pictures/ClipBait/${res.fileName}."
+                            "已保存至相册 Pictures/ClipBait/${res.fileName}",
+                            "Saved to Pictures/ClipBait/${res.fileName}"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1534,7 +366,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
                                 context.startActivity(
                                     Intent.createChooser(
                                         shareIntent,
-                                        if (isEn) "Share Standings Poster" else "分享积分榜图"
+                                        if (isEn) "Share Poster" else "分享积分榜图"
                                     )
                                 )
                             } catch (_: Exception) {
@@ -1554,15 +386,1705 @@ fun SettingsScreen(viewModel: MainViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+private fun SettingsHubPage(
+    viewModel: MainViewModel,
+    hookState: HookState,
+    isEn: Boolean,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
+    hasUpdate: Boolean,
+    onNavigate: (SettingsPage) -> Unit
+) {
+    val view = LocalView.current
+    val config by viewModel.configState.collectAsState()
+    val settings = config.settings
+    val iconStyle = SettingsIconStyle.fromKey(settings.settingsIconStyle)
+    val unifiedShape = M3EShapePreset.fromKey(settings.settingsIconShape)
+
+    val defaultActionLabel = ActionType.fromKey(settings.defaultAction).label(isEn)
+    val alertModeLabel = when (settings.auditLog.effectiveAlertMode()) {
+        "toast" -> "Toast"
+        "notification" -> tr("通知", "Notification")
+        "dialog" -> tr("系统弹窗", "Dialog")
+        else -> tr("静默", "Silent")
+    }
+    val themeSummary = buildString {
+        append(
+            when (settings.themeMode) {
+                "light" -> tr("浅色", "Light")
+                "dark" -> tr("深色", "Dark")
+                else -> tr("跟随系统", "System")
+            }
+        )
+        append(" · ")
+        append(UiShapeStyle.fromKey(settings.uiShapeStyle).label(isEn))
+        if (settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            append(" · Monet")
+        }
+    }
+    val retentionSummary = if (settings.auditLog.retentionDays <= 0) {
+        tr("永久保留", "Forever")
+    } else {
+        tr("保留 ${settings.auditLog.retentionDays} 天", "${settings.auditLog.retentionDays} days")
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(tr("设置", "Settings"), style = MaterialTheme.typography.titleLarge) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 1. Live System Hook Status Banner
+            item(key = "module_status") {
+                ModuleStatusHeroCard(
+                    hookState = hookState,
+                    isPaused = settings.protectionPaused,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onResume = { viewModel.setProtectionPaused(false) },
+                    onRecheck = { viewModel.recheckHookState() }
+                )
+            }
+
+            // 2. Group 1: Core Protection & Alerts
+            item(key = "group_core") {
+                SettingsGroupContainer(title = tr("防护与审计", "Protection & Audit")) {
+                    SettingsHubRow(
+                        icon = Icons.Outlined.Shield,
+                        variedShape = M3EShapePreset.CLOVER_4,
+                        unifiedShape = unifiedShape,
+                        iconStyle = iconStyle,
+                        variedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        variedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = tr("防护与检测", "Protection & Detection"),
+                        subtitle = tr(
+                            "全局默认：$defaultActionLabel · 切台窗口 ${settings.smartDetect.resumeWindowMs}ms",
+                            "Default: $defaultActionLabel · Window ${settings.smartDetect.resumeWindowMs}ms"
+                        ),
+                        hapticEnabled = hapticEnabled,
+                        bouncyEnabled = bouncyEnabled,
+                        onClick = { onNavigate(SettingsPage.PROTECTION) }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                    SettingsHubRow(
+                        icon = Icons.Outlined.NotificationsActive,
+                        variedShape = M3EShapePreset.SOFT_BURST,
+                        unifiedShape = unifiedShape,
+                        iconStyle = iconStyle,
+                        variedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        variedContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        title = tr("提醒与光荣榜", "Alerts & Hall of Fame"),
+                        subtitle = tr(
+                            "提醒：$alertModeLabel · 榜单与海报设置",
+                            "Alert: $alertModeLabel · Standings & posters"
+                        ),
+                        hapticEnabled = hapticEnabled,
+                        bouncyEnabled = bouncyEnabled,
+                        onClick = { onNavigate(SettingsPage.ALERTS_HALL) }
+                    )
+                }
+            }
+
+            // 3. Group 2: Personalization & Data
+            item(key = "group_personal") {
+                SettingsGroupContainer(title = tr("个性化与维护", "Personalization & Data")) {
+                    SettingsHubRow(
+                        icon = Icons.Outlined.Palette,
+                        variedShape = M3EShapePreset.COOKIE_9,
+                        unifiedShape = unifiedShape,
+                        iconStyle = iconStyle,
+                        variedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        variedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        title = tr("外观与交互", "Appearance & Motion"),
+                        subtitle = themeSummary,
+                        hapticEnabled = hapticEnabled,
+                        bouncyEnabled = bouncyEnabled,
+                        onClick = { onNavigate(SettingsPage.APPEARANCE) }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                    SettingsHubRow(
+                        icon = Icons.Outlined.Storage,
+                        variedShape = M3EShapePreset.ARCH,
+                        unifiedShape = unifiedShape,
+                        iconStyle = iconStyle,
+                        variedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        variedContentColor = MaterialTheme.colorScheme.onSurface,
+                        title = tr("日志与更新", "Logs & Updates"),
+                        subtitle = if (hasUpdate) {
+                            tr("有新版本可用 · $retentionSummary", "Update available · $retentionSummary")
+                        } else {
+                            retentionSummary
+                        },
+                        hapticEnabled = hapticEnabled,
+                        bouncyEnabled = bouncyEnabled,
+                        onClick = { onNavigate(SettingsPage.DATA_UPDATES) }
+                    )
+                }
+            }
+
+            // 4. Group 3: About (Unified with OnlyChat / QuietFlow family)
+            item(key = "group_about") {
+                SettingsGroupContainer(title = tr("其他", "More")) {
+                    SettingsHubRow(
+                        icon = Icons.Outlined.Info,
+                        variedShape = M3EShapePreset.FLOWER,
+                        unifiedShape = unifiedShape,
+                        iconStyle = iconStyle,
+                        variedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        variedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = tr("关于 ClipBait", "About ClipBait"),
+                        subtitle = "v${AppInfo.VERSION_NAME} (${AppInfo.VERSION_CODE}) · ${AppInfo.LICENSE}",
+                        hapticEnabled = hapticEnabled,
+                        bouncyEnabled = bouncyEnabled,
+                        onClick = { onNavigate(SettingsPage.ABOUT) }
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(8.dp)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ModuleStatusHeroCard(
+    hookState: HookState,
+    isPaused: Boolean,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
+    onResume: () -> Unit,
+    onRecheck: () -> Unit
+) {
+    val view = LocalView.current
+    val isOk = hookState == HookState.ACTIVE && !isPaused
+    val isWarn = (hookState == HookState.ACTIVE && isPaused) ||
+        hookState == HookState.NEEDS_REBOOT ||
+        hookState == HookState.CHECKING
+
+    val targetContainer = when {
+        isOk -> MaterialTheme.colorScheme.primaryContainer
+        isWarn -> MaterialTheme.colorScheme.tertiaryContainer
+        else -> MaterialTheme.colorScheme.errorContainer
+    }
+    val targetContent = when {
+        isOk -> MaterialTheme.colorScheme.onPrimaryContainer
+        isWarn -> MaterialTheme.colorScheme.onTertiaryContainer
+        else -> MaterialTheme.colorScheme.onErrorContainer
+    }
+    val containerColor by animateColorAsState(
+        targetValue = targetContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "HubStatusBg"
     )
+    val contentColor by animateColorAsState(
+        targetValue = targetContent,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "HubStatusFg"
+    )
+
+    val statusIcon = when {
+        hookState == HookState.ACTIVE && isPaused -> Icons.Outlined.PauseCircle
+        hookState == HookState.ACTIVE -> Icons.Outlined.CheckCircle
+        hookState == HookState.CHECKING -> Icons.Outlined.HourglassTop
+        hookState == HookState.NEEDS_REBOOT -> Icons.Outlined.RestartAlt
+        else -> Icons.Outlined.Warning
+    }
+    val titleText = when {
+        hookState == HookState.ACTIVE && isPaused -> tr("保护已暂停", "Protection Paused")
+        hookState == HookState.ACTIVE -> tr("正在运行", "Active")
+        hookState == HookState.CHECKING -> tr("正在检测...", "Checking...")
+        hookState == HookState.NEEDS_REBOOT -> tr("待重启生效", "Reboot Required")
+        else -> tr("未激活", "Inactive")
+    }
+    val bodyText = when {
+        hookState == HookState.ACTIVE && isPaused -> tr(
+            "已临时放行所有应用，原有规则均保留。",
+            "All apps temporarily bypassed; rules preserved."
+        )
+        hookState == HookState.ACTIVE -> tr(
+            "已挂载到 system_server，修改规则实时生效。",
+            "Hooked into system_server. Changes apply immediately."
+        )
+        hookState == HookState.CHECKING -> tr(
+            "正在检测系统服务连接状态...",
+            "Checking connection to system_server..."
+        )
+        hookState == HookState.NEEDS_REBOOT -> tr(
+            "请确认勾选「系统框架 (android)」并重启手机。",
+            "Ensure System Framework (android) is checked and reboot."
+        )
+        else -> tr(
+            "请在 LSPosed 中启用模块，仅勾选「系统框架 (android)」并重启。",
+            "Enable in LSPosed with only System Framework checked, then reboot."
+        )
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .bouncyCombinedClickable(
+                hapticEnabled = hapticEnabled,
+                bouncyEnabled = bouncyEnabled,
+                targetScale = 0.97f,
+                onLongClick = { onRecheck() },
+                onClick = { onRecheck() }
+            ),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(MaterialShapes.Clover4Leaf.toShape())
+                    .background(contentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = statusIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = contentColor
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = bodyText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor
+                )
+            }
+            if (hookState == HookState.ACTIVE && isPaused) {
+                TextButton(
+                    onClick = {
+                        view.tickHaptic(hapticEnabled, confirm = true)
+                        onResume()
+                    }
+                ) {
+                    Text(
+                        text = tr("恢复", "Resume"),
+                        color = contentColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = {
+                        view.tickHaptic(hapticEnabled)
+                        onRecheck()
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = tr("刷新", "Refresh"),
+                        tint = contentColor
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProtectionSubPage(
+    viewModel: MainViewModel,
+    isEn: Boolean,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
+    onBack: () -> Unit
+) {
+    val view = LocalView.current
+    val config by viewModel.configState.collectAsState()
+    val settings = config.settings
+    val smart = settings.smartDetect
+
+    val defaultAction = ActionType.fromKey(settings.defaultAction)
+    val resumeOptions = listOf(1000L, 1500L, 2200L, 3500L, 5000L)
+    val trustOptions = listOf(200L, 300L, 500L, 800L)
+    val decoyCacheOptions = listOf(0L, 1500L, 5000L, 15000L)
+    var showResetRulesConfirm by remember { mutableStateOf(false) }
+
+    SubSettingsScaffold(
+        title = tr("防护与检测", "Protection & Detection"),
+        hapticEnabled = hapticEnabled,
+        onBack = onBack
+    ) {
+        item {
+            SettingsGroupContainer(title = tr("全局策略", "Global Policy")) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = tr("未单独配置应用的默认模式", "Default action for unconfigured apps"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        ActionType.entries.forEachIndexed { idx, act ->
+                            SegmentedButton(
+                                selected = defaultAction == act,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setDefaultAction(act)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, ActionType.entries.size),
+                                label = { Text(act.label(isEn), maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("临时暂停全部防护", "Pause All Protection"),
+                    subtitle = tr("临时放行所有应用，保留全部规则", "Temporarily allow all apps while keeping rules"),
+                    checked = settings.protectionPaused,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setProtectionPaused(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("放行系统跨设备剪贴板同步", "Bypass Cross-Device Sync"),
+                    subtitle = tr("放行小米妙享、欢太协同、华为流转等系统服务", "Allow HyperConnect, OPlus Synergy, Samsung MDX, etc."),
+                    checked = settings.bypassCrossDeviceSync,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setBypassCrossDeviceSync(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("放行主流密码管理器", "Bypass Password Managers"),
+                    subtitle = tr("自动放行 Bitwarden、KeePassDX、1Password、Proton Pass", "Allow Bitwarden, KeePassDX, 1Password, Proton Pass"),
+                    checked = settings.bypassPasswordManagers,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setBypassPasswordManagers(it) }
+                )
+            }
+        }
+
+        item {
+            SettingsGroupContainer(title = tr("智能模式参数", "Smart Mode Tuning")) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = tr("智能拦截后的处理方式", "When Smart Mode catches a sneak read"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val fallbacks = listOf("block" to tr("阻断（返回空）", "Block (Empty)"), "spoof" to tr("伪装（塞假词）", "Spoof (Decoy)"))
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        fallbacks.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = smart.fallbackAction == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setSmartFallbackAction(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, fallbacks.size),
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("切前台检测窗口（当前 ${smart.resumeWindowMs}ms）", "Foreground resume window (${smart.resumeWindowMs}ms)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        resumeOptions.forEachIndexed { idx, ms ->
+                            SegmentedButton(
+                                selected = smart.resumeWindowMs == ms,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setResumeWindowMs(ms)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, resumeOptions.size),
+                                label = { Text("${ms / 1000f}s".removeSuffix(".0s").let { if (it.endsWith("s")) it else "${it}s" }, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("粘贴信任窗口（当前 ${smart.trustWindowMs}ms）", "Paste trust window (${smart.trustWindowMs}ms)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        trustOptions.forEachIndexed { idx, ms ->
+                            SegmentedButton(
+                                selected = smart.trustWindowMs == ms,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setTrustWindowMs(ms)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, trustOptions.size),
+                                label = { Text("${ms}ms", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("假词连续读取缓存时长", "Decoy cache duration for burst reads"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        decoyCacheOptions.forEachIndexed { idx, ms ->
+                            val label = if (ms == 0L) tr("关闭", "Off") else "${ms / 1000f}s".replace(".0s", "s")
+                            SegmentedButton(
+                                selected = smart.decoyCacheMs == ms,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setDecoyCacheMs(ms)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, decoyCacheOptions.size),
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    val dedupeOptions = listOf(300L, 600L, 1500L, 3000L)
+                    Text(
+                        text = tr("连续读取去重窗口（当前 ${smart.dedupeWindowMs}ms）", "Burst dedupe window (${smart.dedupeWindowMs}ms)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        dedupeOptions.forEachIndexed { idx, ms ->
+                            val label = if (ms < 1000L) "${ms}ms" else "${ms / 1000f}s".replace(".0s", "s")
+                            SegmentedButton(
+                                selected = smart.dedupeWindowMs == ms,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setDedupeWindowMs(ms)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, dedupeOptions.size),
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = tr("已单独配置 ${config.rules.sumOf { it.packageNames.size }} 个应用", "${config.rules.sumOf { it.packageNames.size }} custom app rules"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                view.tickHaptic(hapticEnabled)
+                                showResetRulesConfirm = true
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text(tr("重置全部规则", "Reset Rules"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showResetRulesConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetRulesConfirm = false },
+            title = { Text(tr("清空全部自定义应用规则？", "Reset all custom app rules?")) },
+            text = {
+                Text(
+                    tr(
+                        "所有应用将恢复跟随当前全局默认模式。",
+                        "Every app will fall back to the global default action."
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        view.tickHaptic(hapticEnabled, reject = true)
+                        viewModel.resetAllCustomRules()
+                        showResetRulesConfirm = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(tr("重置", "Reset"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetRulesConfirm = false }) {
+                    Text(tr("取消", "Cancel"))
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlertsAndHallSubPage(
+    viewModel: MainViewModel,
+    hasUsagePermission: Boolean,
+    isEn: Boolean,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onPosterGenerated: (PosterGenerationResult) -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val config by viewModel.configState.collectAsState()
+    val audit = config.settings.auditLog
+    val currentAlertMode = audit.effectiveAlertMode()
+
+    SubSettingsScaffold(
+        title = tr("提醒与光荣榜", "Alerts & Hall of Fame"),
+        hapticEnabled = hapticEnabled,
+        onBack = onBack
+    ) {
+        item {
+            SettingsGroupContainer(title = tr("实时拦截提醒", "Intercept Alerts")) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val modes = listOf(
+                        "off" to tr("关闭", "Off"),
+                        "toast" to "Toast",
+                        "notification" to tr("通知", "Notif"),
+                        "dialog" to tr("弹窗", "Dialog")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        modes.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = currentAlertMode == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    if (key == "notification" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            viewModel.setInterceptAlertMode("notification")
+                                        } else {
+                                            onRequestNotificationPermission()
+                                        }
+                                    } else {
+                                        viewModel.setInterceptAlertMode(key)
+                                    }
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = currentAlertMode != "off",
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = tr("提醒冷却防刷屏", "Alert Cooldown"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            val cooldowns = listOf(1000L to "1s", 2500L to "2.5s", 5000L to "5s", 10000L to "10s")
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                cooldowns.forEachIndexed { idx, (ms, label) ->
+                                    SegmentedButton(
+                                        selected = audit.alertCooldownMs == ms,
+                                        onClick = {
+                                            view.tickHaptic(hapticEnabled, segment = true)
+                                            viewModel.setAlertCooldownMs(ms)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, cooldowns.size),
+                                        label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "通知支持点击直达该次拦截详情",
+                                        "Tap a notification to jump straight to that record"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                FilledTonalButton(
+                                    onClick = {
+                                        view.tickHaptic(hapticEnabled)
+                                        viewModel.previewInterceptAlert(currentAlertMode)
+                                    }
+                                ) {
+                                    Text(tr("试一下", "Test"))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupContainer(title = tr("光荣榜与统计", "Hall of Fame")) {
+                SettingSwitchRow(
+                    title = tr("深度进程分析面板", "Deep Probe Analysis"),
+                    subtitle = tr("展示触发场景、连续读取高峰与时段分布", "Show probe triggers, burst reads, and time slots"),
+                    checked = audit.deepAnalysis,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setDeepAnalysisEnabled(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("启用「最爱读取」积分榜", "Enable Most Obsessed Board"),
+                    subtitle = if (hasUsagePermission) {
+                        tr("结合前台使用时长计算读取密度积分", "Score apps by read density relative to screen time")
+                    } else {
+                        tr("需要授予使用情况访问权限以读取前台时长", "Requires Usage Access permission for screen time")
+                    },
+                    checked = audit.favoriteLeaderboardEnabled,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { enabled ->
+                        viewModel.setFavoriteLeaderboardEnabled(enabled)
+                        if (enabled && !hasUsagePermission) {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                            }
+                        }
+                    }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("礼花彩带庆祝动效", "Confetti Celebration"),
+                    subtitle = tr("点击前三名或添加测试记录时触发彩带动效", "Celebrate podium entries with confetti"),
+                    checked = audit.confettiEnabled,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setConfettiEnabled(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("定期自动生成积分榜海报", "Periodic Standings Poster"),
+                    subtitle = tr("按周期保存榜单图片至 Pictures/ClipBait", "Periodically save standings poster to Pictures/ClipBait"),
+                    checked = audit.periodicPosterEnabled,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setPeriodicPosterEnabled(it) }
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = tr("海报排版风格（4 种）", "Poster Layout (4 Styles)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val layouts = listOf(
+                        "classic" to tr("经典纵排", "Classic"),
+                        "split_dual" to tr("左右双栏", "Dual Split"),
+                        "vendor_grid" to tr("厂商矩阵", "Vendor Grid"),
+                        "minimal_card" to tr("极简战报", "Minimal")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        layouts.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = audit.posterLayout == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setPosterLayout(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, layouts.size),
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = tr("海报配色主题", "Poster Theme"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val posterThemes = listOf(
+                        "emerald" to tr("翡翠夜幕", "Emerald"),
+                        "editorial_light" to tr("浅色报刊", "Paper"),
+                        "crimson_gold" to tr("红金盛典", "Crimson"),
+                        "obsidian" to tr("纯黑极客", "Obsidian")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        posterThemes.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = audit.posterTheme == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setPosterTheme(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, posterThemes.size),
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = tr("上榜展示数量", "Items Shown on Poster"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val topCounts = listOf(5, 6, 8, 10)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        topCounts.forEachIndexed { idx, n ->
+                            SegmentedButton(
+                                selected = audit.posterTopCount == n,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setPosterTopCount(n)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, topCounts.size),
+                                label = { Text("Top $n", maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = tr("海报榜单周期", "Poster Period"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val styles = listOf(
+                        "month" to tr("月度战报", "Monthly"),
+                        "year" to tr("年度盛典", "Annual")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        styles.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = audit.posterPeriodStyle == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setPosterPeriodStyle(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, styles.size),
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = audit.periodicPosterEnabled,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = tr("自动生成周期", "Auto-generation Interval"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            val intervals = listOf(7 to "7d", 15 to "15d", 30 to "30d", 90 to "90d")
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                intervals.forEachIndexed { idx, (days, label) ->
+                                    SegmentedButton(
+                                        selected = audit.posterIntervalDays == days,
+                                        onClick = {
+                                            view.tickHaptic(hapticEnabled, segment = true)
+                                            viewModel.setPosterIntervalDays(days)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(idx, intervals.size),
+                                        label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                view.tickHaptic(hapticEnabled, confirm = true)
+                                viewModel.generatePosterNow(styleOverride = "year") { res -> onPosterGenerated(res) }
+                            }
+                        ) {
+                            Text(tr("生成年度版", "Annual"))
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                view.tickHaptic(hapticEnabled, confirm = true)
+                                viewModel.generatePosterNow(styleOverride = "month") { res -> onPosterGenerated(res) }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Image,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(tr("生成月度海报", "Monthly Poster"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun AppearanceSubPage(
+    viewModel: MainViewModel,
+    isEn: Boolean,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
+    onBack: () -> Unit
+) {
+    val view = LocalView.current
+    val config by viewModel.configState.collectAsState()
+    val settings = config.settings
+    val currentSeed = AppColorSeed.fromKey(settings.colorSeed)
+    val currentShapeStyle = UiShapeStyle.fromKey(settings.uiShapeStyle)
+    val currentIconStyle = SettingsIconStyle.fromKey(settings.settingsIconStyle)
+    val currentIconShape = M3EShapePreset.fromKey(settings.settingsIconShape)
+
+    SubSettingsScaffold(
+        title = tr("外观与交互", "Appearance & Motion"),
+        hapticEnabled = hapticEnabled,
+        onBack = onBack
+    ) {
+        // 1. Theme & Color Engine
+        item {
+            SettingsGroupContainer(title = tr("主题与配色", "Theme & Palette")) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val themeModes = listOf(
+                        "system" to tr("跟随系统", "System"),
+                        "light" to tr("浅色", "Light"),
+                        "dark" to tr("深色", "Dark")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        themeModes.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = settings.themeMode == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setThemeMode(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, themeModes.size),
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("纯黑模式（AMOLED）", "AMOLED Pure Black"),
+                    subtitle = tr("深色模式下背景使用纯黑 #000000", "Use pure #000000 background in dark mode"),
+                    checked = settings.amoledBlack,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setAmoledBlack(it) }
+                )
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    )
+                    SettingSwitchRow(
+                        title = tr("动态取色（Monet）", "Dynamic Color (Monet)"),
+                        subtitle = tr("跟随壁纸自动生成 Material 3 调色板", "Follow system wallpaper colors"),
+                        checked = settings.dynamicColor,
+                        hapticEnabled = hapticEnabled,
+                        bouncyEnabled = bouncyEnabled,
+                        onCheckedChange = { viewModel.setDynamicColor(it) }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = !settings.dynamicColor || Build.VERSION.SDK_INT < Build.VERSION_CODES.S,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = tr("主题色板（${AppColorSeed.entries.size} 种）", "Color Seeds (${AppColorSeed.entries.size})"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AppColorSeed.entries.forEach { seed ->
+                                val selected = seed == currentSeed
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .bouncyCombinedClickable(
+                                            hapticEnabled = hapticEnabled,
+                                            bouncyEnabled = bouncyEnabled,
+                                            targetScale = 0.92f,
+                                            onClick = { viewModel.setColorSeed(seed.key) }
+                                        )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(seed.previewColor)
+                                                .border(
+                                                    width = if (selected) 2.dp else 0.dp,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    shape = CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = seed.label(isEn),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. MD3E Shapes & Icon Customization (crDroid / OnlyChat style)
+        item {
+            SettingsGroupContainer(title = tr("几何形态与图标样式", "Expressive Shapes & Icons")) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = tr("全局圆角风格", "Corner Roundness"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        UiShapeStyle.entries.forEachIndexed { idx, style ->
+                            SegmentedButton(
+                                selected = currentShapeStyle == style,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setUiShapeStyle(style.key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, UiShapeStyle.entries.size),
+                                label = { Text(style.label(isEn), maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("卡片视觉风格", "Card Surface Style"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val cardStyles = listOf(
+                        "tonal" to tr("色调填充", "Tonal"),
+                        "outlined" to tr("细线描边", "Outlined"),
+                        "elevated" to tr("立体浮雕", "Elevated")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        cardStyles.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = settings.cardStyle == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setCardStyle(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, cardStyles.size),
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("列表排版密度", "List Density"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val densities = listOf(
+                        "compact" to tr("紧凑", "Compact"),
+                        "comfortable" to tr("标准", "Normal"),
+                        "spacious" to tr("宽松", "Spacious")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        densities.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = settings.listDensity == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setListDensity(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, densities.size),
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("设置页图标底托风格", "Settings Icon Style"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SettingsIconStyle.entries.forEach { style ->
+                            val selected = currentIconStyle == style
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .bouncyCombinedClickable(
+                                        hapticEnabled = hapticEnabled,
+                                        bouncyEnabled = bouncyEnabled,
+                                        targetScale = 0.93f,
+                                        onClick = { viewModel.setSettingsIconStyle(style.key) }
+                                    )
+                            ) {
+                                Text(
+                                    text = style.label(isEn),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = currentIconStyle != SettingsIconStyle.MINIMAL_PLAIN &&
+                            currentIconStyle != SettingsIconStyle.EXPRESSIVE_VARIED,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                            Text(
+                                text = tr("统一图标几何形状（MaterialShapes）", "Icon Medallion Shape"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                M3EShapePreset.entries.forEach { preset ->
+                                    val selected = currentIconShape == preset
+                                    val composeShape = preset.toComposeShape()
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .bouncyCombinedClickable(
+                                                hapticEnabled = hapticEnabled,
+                                                bouncyEnabled = bouncyEnabled,
+                                                targetScale = 0.92f,
+                                                onClick = { viewModel.setSettingsIconShape(preset.key) }
+                                            )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(composeShape)
+                                                    .background(
+                                                        if (selected) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    )
+                                            )
+                                            Text(
+                                                text = preset.label(isEn),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Motion, Haptics & Language
+        item {
+            SettingsGroupContainer(title = tr("动效、震动与语言", "Motion, Haptics & Language")) {
+                SettingSwitchRow(
+                    title = tr("Q 弹按压回弹动效", "Bouncy Spring Press Feedback"),
+                    subtitle = tr("卡片、按钮与列表项按压及长按时产生弹性形变", "Spring squish feedback on cards, pills, and rows"),
+                    checked = settings.bouncyMotionEnabled,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setBouncyMotionEnabled(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("触觉震动反馈", "Haptic Feedback"),
+                    subtitle = tr("切换开关、分段按钮与长按时触发细腻震动", "Tactile feedback on toggles, segments, and long-press"),
+                    checked = settings.auditLog.hapticEnabled,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setHapticEnabled(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                SettingSwitchRow(
+                    title = tr("左右滑动切换页面", "Swipe Between Tabs"),
+                    subtitle = tr("支持在底部四个主页面间横向滑动切换", "Swipe horizontally across main tabs"),
+                    checked = settings.swipeNavigationEnabled,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setSwipeNavigationEnabled(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = tr("翻页动画速度", "Tab Transition Speed"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val styles = listOf(
+                        "snappy" to tr("干脆", "Snappy"),
+                        "smooth" to tr("柔顺", "Smooth"),
+                        "none" to tr("无动画", "None")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        styles.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = settings.pageTransitionStyle == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setPageTransitionStyle(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, styles.size),
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("界面语言", "Language"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val langs = listOf("system" to tr("跟随系统", "System"), "zh" to "中文", "en" to "English")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        langs.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = settings.language == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setLanguage(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, langs.size),
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DataAndUpdatesSubPage(
+    viewModel: MainViewModel,
+    updateInfo: me.pj.jqb.data.repo.ReleaseUpdateInfo?,
+    isCheckingUpdate: Boolean,
+    isEn: Boolean,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
+    onRequestClearLogs: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val config by viewModel.configState.collectAsState()
+    val settings = config.settings
+    val audit = settings.auditLog
+
+    SubSettingsScaffold(
+        title = tr("日志与更新", "Logs & Updates"),
+        hapticEnabled = hapticEnabled,
+        onBack = onBack
+    ) {
+        item {
+            SettingsGroupContainer(title = tr("审计日志存储", "Audit Log Storage")) {
+                SettingSwitchRow(
+                    title = tr("记录拦截日志", "Record Intercept Logs"),
+                    subtitle = tr("关闭后仍正常拦截，但不再写入光荣榜", "Interception still works without writing records"),
+                    checked = audit.enabled,
+                    hapticEnabled = hapticEnabled,
+                    bouncyEnabled = bouncyEnabled,
+                    onCheckedChange = { viewModel.setAuditLogEnabled(it) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = tr("日志保留时长", "Retention Period"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val daysList = listOf(7 to "7d", 15 to "15d", 30 to "30d", 90 to "90d", 0 to tr("永久", "All"))
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        daysList.forEachIndexed { idx, (days, label) ->
+                            SegmentedButton(
+                                selected = audit.retentionDays == days,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setRetentionDays(days)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, daysList.size),
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("光荣榜默认首页签", "Default Hall of Fame Tab"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val boardTabs = listOf(0 to tr("应用榜", "Apps"), 1 to tr("厂商榜", "Vendors"), 2 to tr("最爱榜", "Obsessed"))
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        boardTabs.forEachIndexed { idx, (tabIdx, label) ->
+                            SegmentedButton(
+                                selected = audit.defaultBoardTab == tabIdx,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setDefaultBoardTab(tabIdx)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, boardTabs.size),
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Text(
+                        text = tr("光荣榜最大加载条数", "Max Records Loaded"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val maxLimits = listOf(100, 200, 500)
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        maxLimits.forEachIndexed { idx, lim ->
+                            SegmentedButton(
+                                selected = audit.maxDisplayRecords == lim,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setMaxDisplayRecords(lim)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, maxLimits.size),
+                                label = { Text("$lim", maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                view.tickHaptic(hapticEnabled)
+                                onRequestClearLogs()
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(tr("清空全部记录", "Clear All Records"))
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupContainer(title = tr("应用更新", "App Updates")) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val modes = listOf(
+                        "auto" to tr("启动自动检查", "Auto on launch"),
+                        "manual" to tr("仅手动检查", "Manual only")
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        modes.forEachIndexed { idx, (key, label) ->
+                            SegmentedButton(
+                                selected = settings.updateCheckMode == key,
+                                onClick = {
+                                    view.tickHaptic(hapticEnabled, segment = true)
+                                    viewModel.setUpdateCheckMode(key)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                                label = { Text(label, maxLines = 1) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (updateInfo?.hasUpdate == true) {
+                                tr("发现新版本 v${updateInfo.remoteVersionName}", "New version: v${updateInfo.remoteVersionName}")
+                            } else {
+                                tr("当前版本 v${AppInfo.VERSION_NAME}", "Current: v${AppInfo.VERSION_NAME}")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FilledTonalButton(
+                            enabled = !isCheckingUpdate,
+                            onClick = {
+                                view.tickHaptic(hapticEnabled)
+                                if (updateInfo?.hasUpdate == true) {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.htmlUrl)))
+                                    }
+                                } else {
+                                    viewModel.checkForUpdatesNow { res ->
+                                        res.onSuccess { info ->
+                                            Toast.makeText(
+                                                context,
+                                                if (info.hasUpdate) {
+                                                    if (isEn) "Update available: v${info.remoteVersionName}" else "发现新版本 v${info.remoteVersionName}"
+                                                } else {
+                                                    if (isEn) "Already up to date" else "已是最新版本"
+                                                },
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }.onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                if (isEn) "Check failed" else "检查更新失败",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                when {
+                                    isCheckingUpdate -> tr("检查中...", "Checking...")
+                                    updateInfo?.hasUpdate == true -> tr("前往下载", "Download")
+                                    else -> tr("立即检查", "Check Now")
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubSettingsScaffold(
+    title: String,
+    hapticEnabled: Boolean,
+    onBack: () -> Unit,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
+) {
+    val view = LocalView.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = {
+                        view.tickHaptic(hapticEnabled)
+                        onBack()
+                    }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = tr("返回", "Back")
+                        )
+                    }
+                },
+                title = { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun SettingsGroupContainer(
+    title: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+@Composable
+private fun SettingsHubRow(
+    icon: ImageVector,
+    variedShape: M3EShapePreset,
+    unifiedShape: M3EShapePreset,
+    iconStyle: SettingsIconStyle,
+    variedContainerColor: Color,
+    variedContentColor: Color,
+    title: String,
+    subtitle: String,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyCombinedClickable(
+                hapticEnabled = hapticEnabled,
+                bouncyEnabled = bouncyEnabled,
+                targetScale = 0.975f,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        SettingsCategoryIcon(
+            icon = icon,
+            variedShape = variedShape,
+            unifiedShape = unifiedShape,
+            iconStyle = iconStyle,
+            variedContainerColor = variedContainerColor,
+            variedContentColor = variedContentColor
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+    }
 }
 
 @Composable
@@ -1570,17 +2092,31 @@ private fun SettingSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    hapticEnabled: Boolean,
+    bouncyEnabled: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val view = LocalView.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyCombinedClickable(
+                hapticEnabled = false,
+                bouncyEnabled = bouncyEnabled,
+                targetScale = 0.98f,
+                onClick = {
+                    view.toggleHaptic(hapticEnabled, checked = !checked)
+                    onCheckedChange(!checked)
+                }
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -1590,109 +2126,12 @@ private fun SettingSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
-        )
-    }
-}
-
-@Composable
-private fun SettingToggleRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.Top
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp).padding(top = 2.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            onCheckedChange = { next ->
+                view.toggleHaptic(hapticEnabled, checked = next)
+                onCheckedChange(next)
             }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
         )
-    }
-}
-
-private fun openUrlSafely(context: android.content.Context, url: String) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-    } catch (_: Exception) {
-        Toast.makeText(context, url, Toast.LENGTH_SHORT).show()
-    }
-}
-
-@Composable
-private fun AboutLinkRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    onClick: (() -> Unit)?
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .let { mod -> if (onClick != null) mod.clickable { onClick() } else mod }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (onClick != null) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }

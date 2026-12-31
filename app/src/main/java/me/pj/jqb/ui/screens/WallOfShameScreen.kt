@@ -5,8 +5,10 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
@@ -62,10 +64,12 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MilitaryTech
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -76,6 +80,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -83,6 +88,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -97,6 +103,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -104,11 +111,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -120,19 +129,25 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import me.pj.jqb.HookState
 import me.pj.jqb.data.db.AppInterceptStat
 import me.pj.jqb.model.ActionType
 import me.pj.jqb.model.AuditRecord
 import me.pj.jqb.model.TriggerType
 import me.pj.jqb.ui.FavoriteOffenderStat
 import me.pj.jqb.ui.MainViewModel
+import me.pj.jqb.ui.VendorInterceptStat
 import me.pj.jqb.ui.components.ActionPillSelector
 import me.pj.jqb.ui.components.AppIcon
 import me.pj.jqb.ui.components.AppIconCache
 import me.pj.jqb.ui.components.ConfettiCelebrationOverlay
 import me.pj.jqb.ui.components.PosterGenerationResult
+import me.pj.jqb.ui.components.VendorBadgeIcon
 import me.pj.jqb.ui.components.tickHaptic
+import me.pj.jqb.ui.components.toggleHaptic
 import me.pj.jqb.ui.isEnglishLocale
+import me.pj.jqb.ui.theme.bouncyCombinedClickable
 import me.pj.jqb.ui.tr
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -147,7 +162,7 @@ private val FULL_TIME_FORMATTER = ThreadLocal.withInitial {
     SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WallOfShameScreen(viewModel: MainViewModel) {
     val context = LocalContext.current
@@ -157,18 +172,26 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
     val totalCount by viewModel.totalInterceptCount.collectAsState()
     val todayCount by viewModel.todayInterceptCount.collectAsState()
     val topOffenders by viewModel.topOffenders.collectAsState()
+    val vendorOffenders by viewModel.vendorOffenders.collectAsState()
     val favoriteOffenders by viewModel.favoriteOffenders.collectAsState()
     val hasUsagePermission by viewModel.hasUsagePermissionState.collectAsState()
+    val hookState by viewModel.hookState.collectAsState()
     val config by viewModel.configState.collectAsState()
+    val isProtectionPaused = config.settings.protectionPaused
+    val bouncyEnabled = config.settings.bouncyMotionEnabled
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
 
     val deepAnalysisEnabled = config.settings.auditLog.deepAnalysis
     val favoriteBoardEnabled = config.settings.auditLog.favoriteLeaderboardEnabled
     val confettiEnabled = config.settings.auditLog.confettiEnabled
     val hapticEnabled = config.settings.auditLog.hapticEnabled
+    val pendingDeepLink by viewModel.pendingDeepLink.collectAsState()
 
     var selectedFilter by remember { mutableStateOf("ALL") } // ALL, BLOCKED, SPOOFED
     var selectedRecordForSheet by remember { mutableStateOf<AuditRecord?>(null) }
     var selectedPackageForSheet by remember { mutableStateOf<String?>(null) }
+    var selectedVendorForSheet by remember { mutableStateOf<VendorInterceptStat?>(null) }
     var quickActionTargetRecord by remember { mutableStateOf<AuditRecord?>(null) }
     var quickActionTargetPackage by remember { mutableStateOf<String?>(null) }
     var autoConfettiInSheet by remember { mutableStateOf(false) }
@@ -209,6 +232,17 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
         viewModel.pullPendingAudits()
     }
 
+    LaunchedEffect(pendingDeepLink) {
+        val target = pendingDeepLink ?: return@LaunchedEffect
+        val matched = target.record
+            ?: records.firstOrNull { it.id == target.recordId }
+            ?: records.firstOrNull { it.packageName == target.packageName }
+        autoConfettiInSheet = false
+        selectedRecordForSheet = matched
+        selectedPackageForSheet = target.packageName
+        viewModel.consumePendingDeepLink()
+    }
+
     if (showClearAllConfirm) {
         AlertDialog(
             onDismissRequest = { showClearAllConfirm = false },
@@ -240,6 +274,58 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
                         Text(tr("光荣榜", "Hall of Fame"), style = MaterialTheme.typography.titleLarge)
                     },
                     actions = {
+                        if (hookState == HookState.ACTIVE) {
+                            val pillColor by animateColorAsState(
+                                targetValue = if (isProtectionPaused) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "StatusPillBg"
+                            )
+                            val pillContentColor by animateColorAsState(
+                                targetValue = if (isProtectionPaused) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "StatusPillFg"
+                            )
+                            val pillCorner by animateDpAsState(
+                                targetValue = if (isProtectionPaused) 10.dp else 20.dp,
+                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                label = "StatusPillCorner"
+                            )
+                            Surface(
+                                onClick = {
+                                    val nextPaused = !isProtectionPaused
+                                    view.toggleHaptic(hapticEnabled, checked = !nextPaused)
+                                    viewModel.setProtectionPaused(nextPaused)
+                                },
+                                shape = RoundedCornerShape(pillCorner),
+                                color = pillColor,
+                                contentColor = pillContentColor
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isProtectionPaused) Icons.Outlined.PauseCircle else Icons.Outlined.Shield,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (isProtectionPaused) tr("已暂停", "Paused") else tr("防护中", "Active"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 view.tickHaptic(hapticEnabled)
@@ -419,12 +505,61 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
                             title = tr("今日拦截", "Today"),
                             targetValue = todayCount,
                             icon = Icons.Outlined.Block,
+                            badgeShape = MaterialShapes.SoftBurst.toShape(),
+                            badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            badgeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            hapticEnabled = hapticEnabled,
+                            bouncyEnabled = bouncyEnabled,
+                            onLongClick = {
+                                val summary = if (isEn) {
+                                    "ClipBait intercepted $todayCount clipboard reads today ($totalCount total)."
+                                } else {
+                                    "ClipBait 今日已拦截 $todayCount 次剪贴板读取（累计 $totalCount 次）。"
+                                }
+                                clipboard.setText(AnnotatedString(summary))
+                                Toast.makeText(
+                                    context,
+                                    if (isEn) "Stats copied" else "已复制拦截统计",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (confettiEnabled) confettiBurstTrigger++
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         AnimatedStatCard(
                             title = tr("累计拦截", "Total"),
                             targetValue = totalCount,
                             icon = Icons.Outlined.EmojiEvents,
+                            badgeShape = MaterialShapes.Cookie9Sided.toShape(),
+                            badgeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            badgeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            hapticEnabled = hapticEnabled,
+                            bouncyEnabled = bouncyEnabled,
+                            onLongClick = {
+                                val topVendor = vendorOffenders.firstOrNull()
+                                val summary = if (isEn) {
+                                    buildString {
+                                        append("ClipBait total intercepts: $totalCount")
+                                        if (topVendor != null) {
+                                            append(" · Top vendor: ${topVendor.vendorName} (${topVendor.totalCount})")
+                                        }
+                                    }
+                                } else {
+                                    buildString {
+                                        append("ClipBait 累计拦截 $totalCount 次")
+                                        if (topVendor != null) {
+                                            append(" · 头号厂商：${topVendor.vendorName}（${topVendor.totalCount} 次）")
+                                        }
+                                    }
+                                }
+                                clipboard.setText(AnnotatedString(summary))
+                                Toast.makeText(
+                                    context,
+                                    if (isEn) "Summary copied" else "已复制战绩摘要",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (confettiEnabled) confettiBurstTrigger++
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -443,15 +578,17 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
                     }
                 }
 
-                // 3. Dual Leaderboard Podium ("读取次数积分榜" & "最爱读取积分榜")
+                // 3. Multi-Board Leaderboard Podium ("应用榜" / "厂商榜" / "最爱榜")
                 if (topOffenders.isNotEmpty()) {
                     item(key = "top_offenders_card", contentType = "top_offenders_card") {
                         TopOffendersCard(
                             topOffenders = topOffenders,
+                            vendorOffenders = vendorOffenders,
                             favoriteOffenders = favoriteOffenders,
                             favoriteBoardEnabled = favoriteBoardEnabled,
                             hasUsagePermission = hasUsagePermission,
                             hapticEnabled = hapticEnabled,
+                            bouncyEnabled = bouncyEnabled,
                             onAppClick = { pkg, shouldBurstInSheet ->
                                 view.tickHaptic(hapticEnabled)
                                 autoConfettiInSheet = shouldBurstInSheet && confettiEnabled
@@ -462,6 +599,22 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
                                 view.tickHaptic(hapticEnabled, confirm = true)
                                 quickActionTargetRecord = records.firstOrNull { it.packageName == pkg }
                                 quickActionTargetPackage = pkg
+                            },
+                            onVendorClick = { vendor ->
+                                selectedVendorForSheet = vendor
+                            },
+                            onVendorLongClick = { vendor ->
+                                val msg = if (isEn) {
+                                    "${vendor.vendorName}: ${vendor.totalCount} intercepts across ${vendor.appCount} apps (top: ${vendor.topAppName})"
+                                } else {
+                                    "${vendor.vendorName}：共拦截 ${vendor.totalCount} 次（涉及 ${vendor.appCount} 个应用，头号：${vendor.topAppName}）"
+                                }
+                                clipboard.setText(AnnotatedString(msg))
+                                Toast.makeText(
+                                    context,
+                                    if (isEn) "Vendor stats copied" else "已复制厂商战绩",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         )
                     }
@@ -563,14 +716,14 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
                         AuditRecordCard(
                             record = record,
                             showDeepInfo = deepAnalysisEnabled,
+                            hapticEnabled = hapticEnabled,
+                            bouncyEnabled = bouncyEnabled,
                             onClick = {
-                                view.tickHaptic(hapticEnabled)
                                 autoConfettiInSheet = false
                                 selectedRecordForSheet = record
                                 selectedPackageForSheet = record.packageName
                             },
                             onLongClick = {
-                                view.tickHaptic(hapticEnabled, confirm = true)
                                 quickActionTargetRecord = record
                                 quickActionTargetPackage = record.packageName
                             }
@@ -613,6 +766,31 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
                 quickActionTargetRecord = null
                 quickActionTargetPackage = null
             }
+        )
+    }
+
+    // Dedicated Vendor Detail BottomSheet
+    val activeVendor = selectedVendorForSheet
+    if (activeVendor != null) {
+        val vendorPackages = remember(activeVendor) {
+            activeVendor.apps.map { it.packageName }.toSet()
+        }
+        val vendorRecords = remember(records, vendorPackages) {
+            records.filter { it.packageName in vendorPackages }
+        }
+        VendorDetailBottomSheet(
+            vendor = activeVendor,
+            vendorRecords = vendorRecords,
+            hapticEnabled = hapticEnabled,
+            bouncyEnabled = bouncyEnabled,
+            viewModel = viewModel,
+            onAppSelected = { pkg ->
+                selectedVendorForSheet = null
+                autoConfettiInSheet = false
+                selectedRecordForSheet = records.firstOrNull { it.packageName == pkg }
+                selectedPackageForSheet = pkg
+            },
+            onDismiss = { selectedVendorForSheet = null }
         )
     }
 
@@ -705,25 +883,41 @@ fun WallOfShameScreen(viewModel: MainViewModel) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnimatedStatCard(
     title: String,
     targetValue: Int,
     icon: ImageVector,
+    badgeShape: Shape,
+    badgeContainerColor: Color,
+    badgeContentColor: Color,
+    hapticEnabled: Boolean = true,
+    bouncyEnabled: Boolean = true,
+    onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val animatedNumber by animateIntAsState(
         targetValue = targetValue,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "StatCounter"
     )
+    val cardShape = RoundedCornerShape(24.dp)
 
     Card(
-        modifier = modifier,
+        modifier = modifier
+            .clip(cardShape)
+            .bouncyCombinedClickable(
+                hapticEnabled = hapticEnabled,
+                bouncyEnabled = bouncyEnabled,
+                targetScale = 0.94f,
+                onLongClick = onLongClick,
+                onClick = {}
+            ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        shape = RoundedCornerShape(16.dp)
+        shape = cardShape
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -733,30 +927,38 @@ fun AnimatedStatCard(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(badgeShape)
+                        .background(badgeContainerColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = badgeContentColor
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     text = animatedNumber.toString(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = tr("次", "hits"),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 3.dp)
+                    modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
         }
@@ -768,32 +970,39 @@ private data class PodiumRowEntry(
     val appName: String,
     val scoreValue: Int,
     val scoreText: String,
-    val subNote: String?
+    val subNote: String?,
+    val vendorBadgeLetter: String? = null,
+    val vendorStat: VendorInterceptStat? = null
 )
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TopOffendersCard(
     topOffenders: List<AppInterceptStat>,
+    vendorOffenders: List<VendorInterceptStat>,
     favoriteOffenders: List<FavoriteOffenderStat>,
     favoriteBoardEnabled: Boolean,
     hasUsagePermission: Boolean,
     hapticEnabled: Boolean,
+    bouncyEnabled: Boolean = true,
     onAppClick: (String, Boolean) -> Unit,
-    onAppLongClick: (String) -> Unit = {}
+    onAppLongClick: (String) -> Unit = {},
+    onVendorClick: (VendorInterceptStat) -> Unit = {},
+    onVendorLongClick: (VendorInterceptStat) -> Unit = {}
 ) {
     val context = LocalContext.current
     val view = LocalView.current
     val isEn = isEnglishLocale()
 
-    // 0 = 读取次数积分榜, 1 = 最爱读取积分榜
+    // 0 = 应用榜, 1 = 厂商榜, 2 = 最爱榜 (when favoriteBoardEnabled)
     var selectedBoardTab by remember(favoriteBoardEnabled) { mutableIntStateOf(0) }
-    val activeTab = if (favoriteBoardEnabled) selectedBoardTab else 0
+    val maxTabIndex = if (favoriteBoardEnabled) 2 else 1
+    val activeTab = selectedBoardTab.coerceIn(0, maxTabIndex)
 
-    val rows: List<PodiumRowEntry> = remember(activeTab, topOffenders, favoriteOffenders, isEn) {
+    val rows: List<PodiumRowEntry> = remember(activeTab, topOffenders, vendorOffenders, favoriteOffenders, isEn) {
         val unit = if (isEn) "pts" else "分"
-        if (activeTab == 0) {
-            topOffenders.map {
+        when (activeTab) {
+            0 -> topOffenders.map {
                 PodiumRowEntry(
                     packageName = it.packageName,
                     appName = it.appName,
@@ -802,8 +1011,22 @@ fun TopOffendersCard(
                     subNote = null
                 )
             }
-        } else {
-            favoriteOffenders.map {
+            1 -> vendorOffenders.map {
+                PodiumRowEntry(
+                    packageName = it.topPackageName,
+                    appName = it.vendorName,
+                    scoreValue = it.totalCount,
+                    scoreText = "${it.totalCount} $unit",
+                    subNote = if (isEn) {
+                        "${it.appCount} apps · Top: ${it.topAppName}"
+                    } else {
+                        "${it.appCount} 个应用 · 头号：${it.topAppName}"
+                    },
+                    vendorBadgeLetter = it.badgeLetter,
+                    vendorStat = it
+                )
+            }
+            else -> favoriteOffenders.map {
                 PodiumRowEntry(
                     packageName = it.packageName,
                     appName = it.appName,
@@ -826,11 +1049,11 @@ fun TopOffendersCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(24.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -852,60 +1075,66 @@ fun TopOffendersCard(
                 )
             }
 
-            // Two-board switcher when enabled in Settings
-            if (favoriteBoardEnabled) {
-                Spacer(modifier = Modifier.height(10.dp))
-                val tabs = listOf(
-                    tr("读取次数积分榜", "Read Count Standings"),
-                    tr("最爱读取积分榜", "Most Obsessed Standings")
+            // Multi-board switcher (App Standings / Vendor Standings / Most Obsessed)
+            Spacer(modifier = Modifier.height(10.dp))
+            val tabs = if (favoriteBoardEnabled) {
+                listOf(
+                    tr("应用榜", "Apps"),
+                    tr("厂商榜", "Vendors"),
+                    tr("最爱榜", "Obsessed")
                 )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    tabs.forEachIndexed { idx, label ->
-                        SegmentedButton(
-                            selected = activeTab == idx,
-                            onClick = {
-                                if (selectedBoardTab != idx) {
-                                    view.tickHaptic(hapticEnabled)
-                                    selectedBoardTab = idx
-                                }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
-                            label = {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
+            } else {
+                listOf(
+                    tr("应用榜", "Apps"),
+                    tr("厂商榜", "Vendors")
+                )
+            }
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                tabs.forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        selected = activeTab == idx,
+                        onClick = {
+                            if (selectedBoardTab != idx) {
+                                view.tickHaptic(hapticEnabled, segment = true)
+                                selectedBoardTab = idx
                             }
-                        )
-                    }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
+                        label = {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                    )
                 }
+            }
 
-                if (activeTab == 1 && !hasUsagePermission) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                try {
-                                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                                } catch (_: Exception) {
-                                }
+            if (activeTab == 2 && !hasUsagePermission) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                            } catch (_: Exception) {
                             }
-                    ) {
-                        Text(
-                            text = tr(
-                                "授予「使用情况访问权限」后可按使用时长计算积分",
-                                "Grant Usage Access to calculate points by screen time"
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
+                        }
+                ) {
+                    Text(
+                        text = tr(
+                            "授予「使用情况访问权限」后可按使用时长计算积分",
+                            "Grant Usage Access to calculate points by screen time"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             }
 
@@ -922,10 +1151,27 @@ fun TopOffendersCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .combinedClickable(
-                            onClick = { onAppClick(entry.packageName, index <= 2 || isLeclercWinner) },
-                            onLongClick = { onAppLongClick(entry.packageName) }
+                        .clip(RoundedCornerShape(14.dp))
+                        .bouncyCombinedClickable(
+                            hapticEnabled = hapticEnabled,
+                            bouncyEnabled = bouncyEnabled,
+                            targetScale = 0.96f,
+                            onClick = {
+                                val vendor = entry.vendorStat
+                                if (vendor != null) {
+                                    onVendorClick(vendor)
+                                } else {
+                                    onAppClick(entry.packageName, index <= 2 || isLeclercWinner)
+                                }
+                            },
+                            onLongClick = {
+                                val vendor = entry.vendorStat
+                                if (vendor != null) {
+                                    onVendorLongClick(vendor)
+                                } else {
+                                    onAppLongClick(entry.packageName)
+                                }
+                            }
                         )
                         .padding(vertical = 8.dp, horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -977,7 +1223,17 @@ fun TopOffendersCard(
                     }
 
                     Spacer(modifier = Modifier.width(10.dp))
-                    AppIcon(packageName = entry.packageName, size = 36.dp, cornerRadius = 8.dp)
+                    val vendor = entry.vendorStat
+                    if (vendor != null) {
+                        VendorBadgeIcon(
+                            vendorId = vendor.vendorId,
+                            badgeLetter = vendor.badgeLetter,
+                            highlightError = index == 0,
+                            size = 36.dp
+                        )
+                    } else {
+                        AppIcon(packageName = entry.packageName, size = 36.dp, cornerRadius = 8.dp)
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
@@ -1277,8 +1533,8 @@ private fun triggerIconFor(trigger: TriggerType): ImageVector {
     }
 }
 
-private val AuditCardShape = RoundedCornerShape(16.dp)
-private val AuditBadgeShape = RoundedCornerShape(6.dp)
+private val AuditCardShape = RoundedCornerShape(20.dp)
+private val AuditBadgeShape = RoundedCornerShape(8.dp)
 private val AuditPayloadShape = RoundedCornerShape(12.dp)
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1286,6 +1542,8 @@ private val AuditPayloadShape = RoundedCornerShape(12.dp)
 fun AuditRecordCard(
     record: AuditRecord,
     showDeepInfo: Boolean,
+    hapticEnabled: Boolean = true,
+    bouncyEnabled: Boolean = true,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -1309,7 +1567,10 @@ fun AuditRecordCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(AuditCardShape)
-            .combinedClickable(
+            .bouncyCombinedClickable(
+                hapticEnabled = hapticEnabled,
+                bouncyEnabled = bouncyEnabled,
+                targetScale = 0.97f,
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
@@ -1918,7 +2179,7 @@ private fun buildAppSpecificMotiveNote(pkg: String, record: AuditRecord?, isEn: 
         return when {
             lower == "com.google.android.as" || lower.contains("systemintelligence") ->
                 "Android System Intelligence scans clipboard text to show smart paste suggestions on the keyboard. Safe to block."
-            isSub -> "Read from background subprocess '${record?.processName}', unrelated to UI interaction. Block or Spoof recommended."
+            isSub -> "Read from background subprocess '${record.processName}', unrelated to UI interaction. Block or Spoof recommended."
             lower.contains("taobao") || lower.contains("pinduoduo") || lower.contains("jingdong") || lower.contains("jd.") || lower.contains("idlefish") ->
                 "Commonly reads share tokens and product links. Spoof recommended."
             lower.contains("tencent") || lower.contains("qq") || lower.contains("mm") ->
@@ -1932,7 +2193,7 @@ private fun buildAppSpecificMotiveNote(pkg: String, record: AuditRecord?, isEn: 
     return when {
         lower == "com.google.android.as" || lower.contains("systemintelligence") ->
             "系统智能服务，用于在输入法上显示智能粘贴建议。设为阻断不影响正常使用。"
-        isSub -> "由后台子进程「${record?.processName}」读取，与界面操作无关。建议阻断或伪装。"
+        isSub -> "由后台子进程「${record.processName}」读取，与界面操作无关。建议阻断或伪装。"
         lower.contains("taobao") || lower.contains("pinduoduo") || lower.contains("jingdong") || lower.contains("jd.") || lower.contains("idlefish") ->
             "常见于识别分享口令和商品链接。建议伪装。"
         lower.contains("tencent") || lower.contains("qq") || lower.contains("mm") ->
@@ -2210,7 +2471,7 @@ fun HallOfShameQuickActionSheet(
                     )
 
                     if (!targetRecord?.spoofedPayload.isNullOrBlank()) {
-                        val payload = targetRecord?.spoofedPayload.orEmpty()
+                        val payload = targetRecord.spoofedPayload.orEmpty()
                         QuickActionListItem(
                             icon = Icons.Outlined.ContentCopy,
                             title = tr("复制假内容", "Copy decoy"),
